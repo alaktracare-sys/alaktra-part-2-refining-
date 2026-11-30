@@ -1,15 +1,20 @@
 package com.example.data.remote
 
 import android.content.Context
+import android.net.Uri
 import com.example.BuildConfig
+import com.example.data.preferences.AuthPreferences
 import com.example.data.remote.cache.ApiCacheConfig
 import com.example.data.remote.cache.OfflineCacheInterceptor
+import com.example.util.NetworkConnectionManager
 import okhttp3.Cache
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -64,8 +69,34 @@ object HttpClients {
                 }
                 val httpCacheDir = File(appContext.cacheDir, ApiCacheConfig.HTTP_CACHE_DIR)
                 val httpCache = Cache(httpCacheDir, ApiCacheConfig.HTTP_CACHE_MAX_BYTES)
+                NetworkConnectionManager.initialize(appContext)
+                val reachabilityInterceptor = Interceptor { chain ->
+                    val req = chain.request()
+                    val configuredHost = runCatching {
+                        Uri.parse(AuthPreferences(appContext).getServerBaseUrl()).host
+                    }.getOrNull()
+                    val isTargetServer = configuredHost.isNullOrBlank() ||
+                        req.url.host.equals(configuredHost, ignoreCase = true)
+                    try {
+                        val resp = chain.proceed(req)
+                        if (isTargetServer) {
+                            if (resp.code == 502 || resp.code == 503 || resp.code == 504 || resp.code >= 520) {
+                                NetworkConnectionManager.reportServerUnreachable()
+                            } else if (resp.networkResponse != null) {
+                                NetworkConnectionManager.reportServerReachable()
+                            }
+                        }
+                        resp
+                    } catch (e: IOException) {
+                        if (isTargetServer && !chain.call().isCanceled()) {
+                            NetworkConnectionManager.reportServerUnreachable()
+                        }
+                        throw e
+                    }
+                }
                 baseClient.newBuilder()
                     .cache(httpCache)
+                    .addInterceptor(reachabilityInterceptor)
                     .addInterceptor(logging)
                     .connectTimeout(4, TimeUnit.SECONDS)
                     .readTimeout(20, TimeUnit.SECONDS)

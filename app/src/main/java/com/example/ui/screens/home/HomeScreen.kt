@@ -71,7 +71,7 @@ fun HomeScreen(
     onNavigateToPlaylist: (Int, String) -> Unit = { _, _ -> },
     onNavigateToLikedSongs: () -> Unit = {},
     onNavigateToDownloadedSongs: () -> Unit = {},
-    onViewSongArtist: (Song) -> Unit = {}
+    onSelectArtist: (Int, String) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val isOnline by remember { com.example.util.NetworkMonitor.observeNetwork(context) }
@@ -647,20 +647,26 @@ fun HomeScreen(
     // Bottom sheet for more menu
     selectedSongForMenu?.let { song ->
         val isDownloaded = song.isDownloaded || (downloadProgress[song.id] == null && song.localPath != null)
+        val editablePlaylistIds by repository.observeEditablePlaylistIdsForSong(song.id)
+            .collectAsStateWithLifecycle(initialValue = emptySet())
         SongMenuBottomSheet(
             song = song,
             isDownloaded = isDownloaded,
+            isAddedToPlaylist = editablePlaylistIds.isNotEmpty(),
             onDismiss = { selectedSongForMenu = null },
-            onPlayNext = {
-                audioController.playNext(song)
-                Toast.makeText(context, "Playing next: ${song.title}", Toast.LENGTH_SHORT).show()
-            },
             onAddToQueue = {
                 audioController.addToQueue(song)
                 Toast.makeText(context, "Added to queue: ${song.title}", Toast.LENGTH_SHORT).show()
             },
             onAddToPlaylist = { onNavigateToPlaylistSelect(song) },
-            onViewArtist = { onViewSongArtist(song) },
+            onSelectArtist = { artistId, artistName ->
+                onSelectArtist(artistId, artistName)
+            },
+            resolveArtistAvatar = { id, name ->
+                repository.peekCachedArtists()
+                    .firstOrNull { (id > 0 && it.id == id) || it.name.equals(name, ignoreCase = true) }
+                    ?.avatarUrl.orEmpty()
+            },
             onToggleDownload = {
                 scope.launch {
                     if (isDownloaded) {

@@ -16,4 +16,6 @@ interface PlaylistDao {
     suspend fun addSongToPlaylist(playlistId: Int, songId: Int, position: Int)
     suspend fun removeSongFromPlaylist(playlistId: Int, songId: Int)
     suspend fun remapPlaylistId(oldId: Int, newId: Int)
+    fun getPlaylistMembershipVersionFlow(): Flow<Long>
+    suspend fun getPlaylistIdsForSong(songId: Int): Set<Int>
 }

@@ -90,6 +90,7 @@ fun PlayerScreen(
     var showCreditsDialog by remember { mutableStateOf(false) }
     val sleepTimerSeconds by audioController.sleepTimerRemainingSeconds.collectAsState()
     val isSleepTimerActive by audioController.isSleepTimerActive.collectAsState()
+    val isSleepTimerPaused by audioController.isSleepTimerPaused.collectAsState()
     val stopAtEndOfTrack by audioController.stopAtEndOfTrack.collectAsState()
 
     // Dynamic atmospheric gradient extracted from song picture (matching screenshot):
@@ -248,36 +249,36 @@ fun PlayerScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(28.dp)
                     ) {
-                        // Left Pane: Artwork (strictly centered vertically, equal distance from top and bottom)
-                        Column(
+                        // Left Pane: Artwork (strictly 1:1 square centered within actual available pane bounds)
+                        BoxWithConstraints(
                             modifier = Modifier
                                 .weight(1f)
-                                .fillMaxHeight(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
+                                .fillMaxHeight()
+                                .padding(vertical = 16.dp),
+                            contentAlignment = Alignment.Center
                         ) {
+                            val landscapeSquareSize = min(maxWidth, maxHeight).coerceIn(120.dp, 390.dp)
                             Box(
                                 contentAlignment = Alignment.Center,
-                                modifier = Modifier.size(artworkSize)
+                                modifier = Modifier
+                                    .size(landscapeSquareSize)
+                                    .aspectRatio(1f)
+                                    .shadow(16.dp, RoundedCornerShape(24.dp))
+                                    .clip(RoundedCornerShape(24.dp))
+                                    .border(0.5.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(24.dp))
+                                    .background(AlaktraCard)
                             ) {
-                                Box(
+                                SongCover(
+                                    imageUrl = song.coverUrl,
+                                    size = landscapeSquareSize,
+                                    cornerRadius = 24.dp,
                                     modifier = Modifier
-                                        .fillMaxSize()
-                                        .shadow(16.dp, RoundedCornerShape(24.dp))
-                                        .clip(RoundedCornerShape(24.dp))
-                                        .border(0.5.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(24.dp))
-                                        .background(AlaktraCard)
-                                ) {
-                                    SongCover(
-                                        imageUrl = song.coverUrl,
-                                        size = artworkSize,
-                                        cornerRadius = 24.dp,
-                                        modifier = Modifier.fillMaxSize(),
-                                        onArtworkLoaded = { drawable ->
-                                            audioController.onCurrentSongArtworkLoaded(song.id, song.coverUrl, drawable)
-                                        }
-                                    )
-                                }
+                                        .size(landscapeSquareSize)
+                                        .aspectRatio(1f),
+                                    onArtworkLoaded = { drawable ->
+                                        audioController.onCurrentSongArtworkLoaded(song.id, song.coverUrl, drawable)
+                                    }
+                                )
                             }
                         }
 
@@ -486,16 +487,20 @@ fun PlayerScreen(
                                         Icon(
                                             imageVector = Icons.Default.Timer,
                                             contentDescription = "Sleep Timer",
-                                            tint = if (isSleepTimerActive) AlaktraMint else Color.White.copy(alpha = 0.85f),
+                                            tint = when {
+                                                isSleepTimerActive -> AlaktraMint
+                                                isSleepTimerPaused -> AlaktraMint.copy(alpha = 0.65f)
+                                                else -> Color.White.copy(alpha = 0.85f)
+                                            },
                                             modifier = Modifier.size(sideIconSize)
                                         )
-                                        if (isSleepTimerActive) {
+                                        if (isSleepTimerActive || isSleepTimerPaused) {
                                             Box(
                                                 modifier = Modifier
                                                     .size(5.dp)
                                                     .align(Alignment.TopEnd)
                                                     .clip(CircleShape)
-                                                    .background(AlaktraMint)
+                                                    .background(if (isSleepTimerActive) AlaktraMint else AlaktraCyan)
                                             )
                                         }
                                     }
@@ -596,6 +601,7 @@ fun PlayerScreen(
                                 onOpenQueue = { showQueueSheet = true },
                                 onNavigateToEqualizer = onNavigateToEqualizer,
                                 isSleepTimerActive = isSleepTimerActive,
+                                isSleepTimerPaused = isSleepTimerPaused,
                                 sleepTimerSeconds = sleepTimerSeconds,
                                 stopAtEndOfTrack = stopAtEndOfTrack,
                                 onOpenSleepTimer = { showSleepTimerDialog = true }
@@ -682,6 +688,7 @@ fun PlayerScreen(
                                 onOpenQueue = { showQueueSheet = true },
                                 onNavigateToEqualizer = onNavigateToEqualizer,
                                 isSleepTimerActive = isSleepTimerActive,
+                                isSleepTimerPaused = isSleepTimerPaused,
                                 sleepTimerSeconds = sleepTimerSeconds,
                                 stopAtEndOfTrack = stopAtEndOfTrack,
                                 onOpenSleepTimer = { showSleepTimerDialog = true }
@@ -690,12 +697,13 @@ fun PlayerScreen(
                     }
                 Spacer(modifier = Modifier.weight(1f))
 
-                // Artwork with definite auto-adjusted proportion
+                // Artwork with definite auto-adjusted 1:1 proportion
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(artworkSize)
                         .padding(vertical = artworkVerticalPadding)
+                        .size(artworkSize)
+                        .aspectRatio(1f)
                 ) {
                     Box(
                         modifier = Modifier
@@ -920,16 +928,20 @@ fun PlayerScreen(
                             Icon(
                                 imageVector = Icons.Default.Timer,
                                 contentDescription = "Sleep Timer",
-                                tint = if (isSleepTimerActive) AlaktraMint else Color.White.copy(alpha = 0.85f),
+                                tint = when {
+                                    isSleepTimerActive -> AlaktraMint
+                                    isSleepTimerPaused -> AlaktraMint.copy(alpha = 0.65f)
+                                    else -> Color.White.copy(alpha = 0.85f)
+                                },
                                 modifier = Modifier.size(sideIconSize)
                             )
-                            if (isSleepTimerActive) {
+                            if (isSleepTimerActive || isSleepTimerPaused) {
                                 Box(
                                     modifier = Modifier
                                         .size(5.dp)
                                         .align(Alignment.TopEnd)
                                         .clip(CircleShape)
-                                        .background(AlaktraMint)
+                                        .background(if (isSleepTimerActive) AlaktraMint else AlaktraCyan)
                                 )
                             }
                         }
@@ -988,185 +1000,17 @@ fun PlayerScreen(
         }
     }
 
-        // Sleep Timer Selection Dialog
+        // Redesigned Sleep Timer Dialog
         if (showSleepTimerDialog) {
-            AlertDialog(
-                onDismissRequest = { showSleepTimerDialog = false },
-                containerColor = AlaktraCard,
-                titleContentColor = AlaktraTextPrimary,
-                textContentColor = AlaktraTextSecondary,
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Timer,
-                            contentDescription = null,
-                            tint = AlaktraMint,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text("Sleep Timer", style = MaterialTheme.typography.titleLarge)
-                    }
-                },
-                text = {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp)
-                    ) {
-                        // If an active timer is running, show countdown card and quick extension buttons
-                        if (isSleepTimerActive && sleepTimerSeconds != null) {
-                            val remSec = sleepTimerSeconds ?: 0
-                            val min = remSec / 60
-                            val sec = remSec % 60
-                            val displayTime = if (stopAtEndOfTrack) {
-                                "Playback stops at the end of this track"
-                            } else {
-                                "Audio will stop in %d min %02d sec".format(Locale.US, min, sec)
-                            }
-
-                            Card(
-                                colors = CardDefaults.cardColors(containerColor = AlaktraMint.copy(alpha = 0.12f)),
-                                border = BorderStroke(1.dp, AlaktraMint.copy(alpha = 0.4f)),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 14.dp)
-                            ) {
-                                Column(modifier = Modifier.padding(12.dp)) {
-                                    Text(
-                                        text = displayTime,
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        color = AlaktraMint
-                                    )
-                                    Spacer(modifier = Modifier.height(10.dp))
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        OutlinedButton(
-                                            onClick = {
-                                                audioController.addMinutesToSleepTimer(5)
-                                                Toast.makeText(context, "+5 minutes added to sleep timer", Toast.LENGTH_SHORT).show()
-                                            },
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                            border = BorderStroke(1.dp, AlaktraMint.copy(alpha = 0.6f))
-                                        ) {
-                                            Text("+5 min", color = AlaktraMint, fontSize = 12.sp)
-                                        }
-
-                                        OutlinedButton(
-                                            onClick = {
-                                                audioController.addMinutesToSleepTimer(15)
-                                                Toast.makeText(context, "+15 minutes added to sleep timer", Toast.LENGTH_SHORT).show()
-                                            },
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                            border = BorderStroke(1.dp, AlaktraMint.copy(alpha = 0.6f))
-                                        ) {
-                                            Text("+15 min", color = AlaktraMint, fontSize = 12.sp)
-                                        }
-
-                                        TextButton(
-                                            onClick = {
-                                                audioController.cancelSleepTimer()
-                                                showSleepTimerDialog = false
-                                                Toast.makeText(context, "Sleep timer turned off", Toast.LENGTH_SHORT).show()
-                                            }
-                                        ) {
-                                            Text("Turn off", color = Color(0xFFFF5252), fontSize = 12.sp)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        Text(
-                            text = "Stop playback after:",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = AlaktraTextSecondary,
-                            modifier = Modifier.padding(bottom = 6.dp)
-                        )
-
-                        val timerOptions = listOf(
-                            "End of this track" to -1,
-                            "5 minutes" to 5,
-                            "10 minutes" to 10,
-                            "15 minutes" to 15,
-                            "30 minutes" to 30,
-                            "45 minutes" to 45,
-                            "60 minutes" to 60
-                        )
-
-                        timerOptions.forEach { (label, minutes) ->
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable {
-                                        if (minutes == -1) {
-                                            audioController.setSleepTimer(0, endOfTrack = true)
-                                            val msg = "Playback will stop at the end of this track"
-                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                                        } else {
-                                            audioController.setSleepTimer(minutes, endOfTrack = false)
-                                            val msg = "Sleep timer set for $minutes minutes"
-                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                                        }
-                                        showSleepTimerDialog = false
-                                    }
-                                    .padding(vertical = 10.dp, horizontal = 8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (minutes == -1) Icons.Default.SkipNext else Icons.Default.Schedule,
-                                    contentDescription = null,
-                                    tint = if ((minutes == -1 && stopAtEndOfTrack) || (minutes > 0 && !stopAtEndOfTrack && sleepTimerSeconds != null && sleepTimerSeconds!! / 60 == minutes)) AlaktraMint else AlaktraTextSecondary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(
-                                    text = label,
-                                    color = if ((minutes == -1 && stopAtEndOfTrack) || (minutes > 0 && !stopAtEndOfTrack && sleepTimerSeconds != null && sleepTimerSeconds!! / 60 == minutes)) AlaktraMint else AlaktraTextPrimary,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = if ((minutes == -1 && stopAtEndOfTrack) || (minutes > 0 && !stopAtEndOfTrack && sleepTimerSeconds != null && sleepTimerSeconds!! / 60 == minutes)) FontWeight.Bold else FontWeight.Normal
-                                )
-                            }
-                        }
-
-                        if (isSleepTimerActive) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable {
-                                        audioController.cancelSleepTimer()
-                                        showSleepTimerDialog = false
-                                        Toast.makeText(context, "Sleep timer turned off", Toast.LENGTH_SHORT).show()
-                                    }
-                                    .padding(vertical = 10.dp, horizontal = 8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = null,
-                                    tint = Color(0xFFFF5252),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(
-                                    text = "Turn off timer",
-                                    color = Color(0xFFFF5252),
-                                    style = MaterialTheme.typography.bodyLarge
-                                )
-                            }
-                        }
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = { showSleepTimerDialog = false }) {
-                        Text("Close", color = AlaktraMint)
-                    }
-                }
+            val trackRemainingSec = ((effectiveDurationMs - playbackState.currentPositionMs).coerceAtLeast(0L) / 1000L).toInt()
+            SleepTimerDialog(
+                audioController = audioController,
+                isSleepTimerActive = isSleepTimerActive,
+                isSleepTimerPaused = isSleepTimerPaused,
+                sleepTimerSeconds = sleepTimerSeconds,
+                stopAtEndOfTrack = stopAtEndOfTrack,
+                currentTrackRemainingSec = trackRemainingSec,
+                onDismiss = { showSleepTimerDialog = false }
             )
         }
 
@@ -1368,6 +1212,7 @@ private fun PlayerOptionsMenu(
     onOpenQueue: () -> Unit,
     onNavigateToEqualizer: () -> Unit,
     isSleepTimerActive: Boolean,
+    isSleepTimerPaused: Boolean,
     sleepTimerSeconds: Int?,
     stopAtEndOfTrack: Boolean,
     onOpenSleepTimer: () -> Unit
@@ -1476,8 +1321,18 @@ private fun PlayerOptionsMenu(
 
         DropdownMenuItem(
             text = {
-                val label = if (isSleepTimerActive && sleepTimerSeconds != null) {
-                    if (stopAtEndOfTrack) "Sleep timer (End of track)" else "Sleep timer (${(sleepTimerSeconds + 59) / 60}m)"
+                val label = if ((isSleepTimerActive || isSleepTimerPaused) && sleepTimerSeconds != null) {
+                    val base = when {
+                        stopAtEndOfTrack -> "End of track"
+                        sleepTimerSeconds >= 3600 -> {
+                            val h = sleepTimerSeconds / 3600
+                            val m = (sleepTimerSeconds % 3600) / 60
+                            if (m > 0) "${h}h ${m}m" else "${h}h"
+                        }
+                        sleepTimerSeconds >= 60 -> "${(sleepTimerSeconds + 59) / 60}m"
+                        else -> "${sleepTimerSeconds}s"
+                    }
+                    if (isSleepTimerPaused) "Sleep timer (Paused • $base)" else "Sleep timer ($base)"
                 } else {
                     "Sleep timer"
                 }
@@ -1487,7 +1342,7 @@ private fun PlayerOptionsMenu(
                 Icon(
                     imageVector = Icons.Default.Timer,
                     contentDescription = null,
-                    tint = if (isSleepTimerActive) AlaktraMint else AlaktraTextPrimary
+                    tint = if (isSleepTimerActive || isSleepTimerPaused) AlaktraMint else AlaktraTextPrimary
                 )
             },
             onClick = {

@@ -766,7 +766,8 @@ data class NotificationDto(
 data class RegisterTokenRequestDto(
     @SerializedName("user_id") val userId: Int? = null,
     @SerializedName("fcm_token") val fcmToken: String,
-    @SerializedName("device_info") val deviceInfo: String? = ""
+    @SerializedName("device_info") val deviceInfo: String? = "",
+    @SerializedName("clear_user") val clearUser: Boolean = false
 )
 
 

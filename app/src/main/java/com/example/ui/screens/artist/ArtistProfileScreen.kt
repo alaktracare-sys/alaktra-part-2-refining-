@@ -53,7 +53,7 @@ fun ArtistProfileScreen(
     onBack: () -> Unit,
     onNavigateToPlaylistSelect: (Song) -> Unit,
     onNavigateToArtistStudio: () -> Unit = {},
-    onViewSongArtist: (Song) -> Unit = {}
+    onSelectArtist: (Int, String) -> Unit = { _, _ -> }
 ) {
     BackHandler(onBack = onBack)
 
@@ -310,22 +310,26 @@ fun ArtistProfileScreen(
 
     selectedSongForMenu?.let { song ->
         val isDownloaded = song.isDownloaded || (downloadProgress[song.id] == null && song.localPath != null)
+        val editablePlaylistIds by repository.observeEditablePlaylistIdsForSong(song.id)
+            .collectAsState(initial = emptySet())
         SongMenuBottomSheet(
             song = song,
             isDownloaded = isDownloaded,
+            isAddedToPlaylist = editablePlaylistIds.isNotEmpty(),
             onDismiss = { selectedSongForMenu = null },
-            onPlayNext = {
-                audioController.playNext(song)
-                Toast.makeText(context, "Playing next: ${song.title}", Toast.LENGTH_SHORT).show()
-            },
             onAddToQueue = {
                 audioController.addToQueue(song)
                 Toast.makeText(context, "Added to queue: ${song.title}", Toast.LENGTH_SHORT).show()
             },
             onAddToPlaylist = { onNavigateToPlaylistSelect(song) },
-            onViewArtist = if (song.hasMultipleArtists) {
-                { onViewSongArtist(song) }
-            } else null,
+            onSelectArtist = { id, name ->
+                onSelectArtist(id, name)
+            },
+            resolveArtistAvatar = { id, name ->
+                repository.peekCachedArtists()
+                    .firstOrNull { (id > 0 && it.id == id) || it.name.equals(name, ignoreCase = true) }
+                    ?.avatarUrl.orEmpty()
+            },
             onToggleDownload = {
                 scope.launch {
                     if (isDownloaded) {

@@ -9,6 +9,7 @@ class RegisterTokenRequest(BaseModel):
     user_id: Optional[int] = None
     fcm_token: str
     device_info: Optional[str] = ""
+    clear_user: bool = False
 
 @router.post("/register-token")
 def register_device_token(data: RegisterTokenRequest):
@@ -19,16 +20,26 @@ def register_device_token(data: RegisterTokenRequest):
     conn = get_db()
     try:
         cursor = conn.cursor()
-        cursor.execute("""
-            INSERT INTO user_device_tokens (user_id, fcm_token, device_info, updated_at)
-            VALUES (?, ?, ?, datetime('now'))
-            ON CONFLICT(fcm_token) DO UPDATE SET
-                user_id = COALESCE(EXCLUDED.user_id, user_device_tokens.user_id),
-                device_info = EXCLUDED.device_info,
-                updated_at = datetime('now')
-        """, (data.user_id, token, data.device_info or ""))
+        if data.clear_user:
+            cursor.execute("""
+                INSERT INTO user_device_tokens (user_id, fcm_token, device_info, updated_at)
+                VALUES (NULL, ?, ?, datetime('now'))
+                ON CONFLICT(fcm_token) DO UPDATE SET
+                    user_id = NULL,
+                    device_info = EXCLUDED.device_info,
+                    updated_at = datetime('now')
+            """, (token, data.device_info or ""))
+        else:
+            cursor.execute("""
+                INSERT INTO user_device_tokens (user_id, fcm_token, device_info, updated_at)
+                VALUES (?, ?, ?, datetime('now'))
+                ON CONFLICT(fcm_token) DO UPDATE SET
+                    user_id = COALESCE(EXCLUDED.user_id, user_device_tokens.user_id),
+                    device_info = EXCLUDED.device_info,
+                    updated_at = datetime('now')
+            """, (data.user_id, token, data.device_info or ""))
         conn.commit()
-        return {"status": "success", "message": "Device token registered"}
+        return {"status": "success", "message": "Device token updated"}
     finally:
         conn.close()
 

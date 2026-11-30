@@ -34,6 +34,7 @@ class AppDatabase private constructor(context: Context) :
     private val _listeningHistoryFlow = MutableStateFlow<List<ListeningHistoryEntity>>(emptyList())
     private val _songsFlow = MutableStateFlow<List<SongEntity>>(emptyList())
     private val _playlistsFlow = MutableStateFlow<List<PlaylistEntity>>(emptyList())
+    private val _playlistMembershipVersion = MutableStateFlow(0L)
     private val _userFlow = MutableStateFlow<UserEntity?>(null)
 
     init {
@@ -720,6 +721,27 @@ class AppDatabase private constructor(context: Context) :
 
     override fun getUserPlaylistsFlow(userId: Int): Flow<List<PlaylistEntity>> = _playlistsFlow.asStateFlow()
 
+    override fun getPlaylistMembershipVersionFlow(): Flow<Long> = _playlistMembershipVersion.asStateFlow()
+
+    override suspend fun getPlaylistIdsForSong(songId: Int): Set<Int> = withContext(Dispatchers.IO) {
+        val ids = mutableSetOf<Int>()
+        val db = readableDatabase
+        val cursor = db.query(
+            "playlist_songs",
+            arrayOf("playlist_id"),
+            "song_id = ?",
+            arrayOf(songId.toString()),
+            null, null, null
+        )
+        cursor.use {
+            val col = it.getColumnIndexOrThrow("playlist_id")
+            while (it.moveToNext()) {
+                ids.add(it.getInt(col))
+            }
+        }
+        ids
+    }
+
     override suspend fun getUserPlaylists(userId: Int): List<PlaylistEntity> = withContext(Dispatchers.IO) {
         val list = mutableListOf<PlaylistEntity>()
         val db = readableDatabase
@@ -817,6 +839,7 @@ class AppDatabase private constructor(context: Context) :
         val db = writableDatabase
         db.delete("playlists", "id = ?", arrayOf(playlistId.toString()))
         db.delete("playlist_songs", "playlist_id = ?", arrayOf(playlistId.toString()))
+        _playlistMembershipVersion.value = _playlistMembershipVersion.value + 1L
         refreshPlaylistsFlow()
     }
 
@@ -920,26 +943,41 @@ class AppDatabase private constructor(context: Context) :
         } finally {
             db.endTransaction()
         }
+        _playlistMembershipVersion.value = _playlistMembershipVersion.value + 1L
         refreshSongsFlow()
         refreshPlaylistsFlow()
     }
 
     override suspend fun addSongToPlaylist(playlistId: Int, songId: Int, position: Int): Unit = withContext(Dispatchers.IO) {
         val db = writableDatabase
+        val existsCursor = db.query(
+            "playlist_songs",
+            arrayOf("song_id"),
+            "playlist_id = ? AND song_id = ?",
+            arrayOf(playlistId.toString(), songId.toString()),
+            null, null, null, "1"
+        )
+        val alreadyExists = existsCursor.use { it.moveToFirst() }
         val values = ContentValues().apply {
             put("playlist_id", playlistId)
             put("song_id", songId)
             put("position", position)
         }
         db.insertWithOnConflict("playlist_songs", null, values, SQLiteDatabase.CONFLICT_REPLACE)
-        db.execSQL("UPDATE playlists SET song_count = song_count + 1 WHERE id = ?", arrayOf(playlistId.toString()))
+        if (!alreadyExists) {
+            db.execSQL("UPDATE playlists SET song_count = song_count + 1 WHERE id = ?", arrayOf(playlistId.toString()))
+        }
+        _playlistMembershipVersion.value = _playlistMembershipVersion.value + 1L
         refreshPlaylistsFlow()
     }
 
     override suspend fun removeSongFromPlaylist(playlistId: Int, songId: Int): Unit = withContext(Dispatchers.IO) {
         val db = writableDatabase
-        db.delete("playlist_songs", "playlist_id = ? AND song_id = ?", arrayOf(playlistId.toString(), songId.toString()))
-        db.execSQL("UPDATE playlists SET song_count = MAX(0, song_count - 1) WHERE id = ?", arrayOf(playlistId.toString()))
+        val deleted = db.delete("playlist_songs", "playlist_id = ? AND song_id = ?", arrayOf(playlistId.toString(), songId.toString()))
+        if (deleted > 0) {
+            db.execSQL("UPDATE playlists SET song_count = MAX(0, song_count - 1) WHERE id = ?", arrayOf(playlistId.toString()))
+        }
+        _playlistMembershipVersion.value = _playlistMembershipVersion.value + 1L
         refreshPlaylistsFlow()
     }
 
@@ -953,6 +991,7 @@ class AppDatabase private constructor(context: Context) :
         } finally {
             db.endTransaction()
         }
+        _playlistMembershipVersion.value = _playlistMembershipVersion.value + 1L
         refreshPlaylistsFlow()
     }
 

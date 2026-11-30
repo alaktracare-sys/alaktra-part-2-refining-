@@ -2,28 +2,54 @@ package com.example
 
 import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.fuse.FuseCodeCodec
+import com.example.data.notifications.AppNotificationManager
 import com.example.ui.screens.MainShell
 import com.example.ui.screens.auth.LoginScreen
 import com.example.ui.screens.auth.SignupScreen
 import com.example.ui.screens.auth.WelcomeScreen
+import com.example.ui.theme.AlaktraCard
+import com.example.ui.theme.AlaktraMint
+import com.example.ui.theme.AlaktraTextPrimary
+import com.example.ui.theme.AlaktraTextSecondary
 import com.example.ui.theme.AlaktraTheme
+import kotlinx.coroutines.delay
 
 enum class AuthDestination {
     WELCOME, LOGIN, SIGNUP, MAIN
@@ -85,13 +111,6 @@ class MainActivity : ComponentActivity() {
         val initialLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         updateSystemBarsForOrientation(initialLandscape)
 
-        // Request POST_NOTIFICATIONS permission on Android 13+ for persistent background media controls
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
-            }
-        }
-
         extractFuseCodeFromIntent(intent)?.let { code ->
             pendingFuseCodeState = code
         }
@@ -107,11 +126,8 @@ class MainActivity : ComponentActivity() {
                 updateSystemBarsForOrientation(isLandscape)
             }
 
-            LaunchedEffect(Unit) {
-                val notifManager = com.example.data.notifications.AppNotificationManager(this@MainActivity)
-                val currentUserId = repository.authPreferences.getUser()?.id
-                notifManager.registerDeviceTokenWithServer(currentUserId)
-                notifManager.checkForNewNotifications(currentUserId)
+            val notifManager = remember {
+                AppNotificationManager(this@MainActivity)
             }
 
             AlaktraTheme {
@@ -123,6 +139,90 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 var currentDestination by remember { mutableStateOf(initialAuth) }
+                var notificationsEnabled by remember { mutableStateOf(notifManager.areNotificationsEnabled()) }
+                var showEnableNotificationsDialog by remember { mutableStateOf(false) }
+                var hasRequestedNotificationThisLaunch by remember { mutableStateOf(false) }
+
+                val notificationPermissionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission()
+                ) { granted ->
+                    val enabledNow = granted || notifManager.areNotificationsEnabled()
+                    notificationsEnabled = enabledNow
+                    if (enabledNow) {
+                        showEnableNotificationsDialog = false
+                        notifManager.setPermissionDialogDismissed(false)
+                        val uid = repository.authPreferences.getUser()?.id
+                        notifManager.registerDeviceTokenWithServer(uid)
+                        if (currentDestination == AuthDestination.MAIN) {
+                            notifManager.checkForNewNotifications(uid)
+                        }
+                    } else if (!notifManager.hasDismissedPermissionDialog()) {
+                        showEnableNotificationsDialog = true
+                    }
+                }
+
+                // Request POST_NOTIFICATIONS after Compose mounts so Android 13+ OEMs never drop the prompt during cold start
+                LaunchedEffect(Unit) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        !notifManager.hasPostNotificationPermission() &&
+                        !hasRequestedNotificationThisLaunch
+                    ) {
+                        delay(350)
+                        if (notifManager.canRequestSystemPermission(this@MainActivity)) {
+                            hasRequestedNotificationThisLaunch = true
+                            notifManager.markPermissionPrompted()
+                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    }
+                }
+
+                // Refresh notification permission state when returning from Android System Settings
+                val lifecycleOwner = LocalLifecycleOwner.current
+                DisposableEffect(lifecycleOwner, currentDestination) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        if (event == Lifecycle.Event.ON_RESUME) {
+                            val enabledNow = notifManager.areNotificationsEnabled()
+                            notificationsEnabled = enabledNow
+                            if (enabledNow) {
+                                showEnableNotificationsDialog = false
+                                val uid = repository.authPreferences.getUser()?.id
+                                if (currentDestination == AuthDestination.MAIN) {
+                                    notifManager.registerDeviceTokenWithServer(uid)
+                                    notifManager.checkForNewNotifications(uid)
+                                } else if (currentDestination == AuthDestination.WELCOME) {
+                                    notifManager.registerDeviceTokenWithServer(userId = null)
+                                }
+                            }
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose {
+                        lifecycleOwner.lifecycle.removeObserver(observer)
+                    }
+                }
+
+                LaunchedEffect(currentDestination) {
+                    if (currentDestination == AuthDestination.MAIN) {
+                        val currentUserId = repository.authPreferences.getUser()?.id
+                        notifManager.registerDeviceTokenWithServer(currentUserId)
+                        notifManager.checkForNewNotifications(currentUserId)
+
+                        if (!notifManager.areNotificationsEnabled() && !notifManager.hasDismissedPermissionDialog()) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                notifManager.canRequestSystemPermission(this@MainActivity) &&
+                                !hasRequestedNotificationThisLaunch
+                            ) {
+                                hasRequestedNotificationThisLaunch = true
+                                notifManager.markPermissionPrompted()
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else if (!hasRequestedNotificationThisLaunch) {
+                                showEnableNotificationsDialog = true
+                            }
+                        }
+                    } else if (currentDestination == AuthDestination.WELCOME) {
+                        notifManager.registerDeviceTokenWithServer(userId = null)
+                    }
+                }
 
                 when (currentDestination) {
                     AuthDestination.WELCOME -> {
@@ -156,9 +256,82 @@ class MainActivity : ComponentActivity() {
                             audioController = audioController,
                             pendingFuseJoinCode = pendingFuseCodeState,
                             onConsumePendingFuseJoinCode = { pendingFuseCodeState = null },
-                            onLogout = { currentDestination = AuthDestination.WELCOME }
+                            onLogout = {
+                                notifManager.clearUserFromDeviceToken()
+                                currentDestination = AuthDestination.WELCOME
+                            }
                         )
                     }
+                }
+
+                if (showEnableNotificationsDialog && !notificationsEnabled && currentDestination == AuthDestination.MAIN) {
+                    val canShowSystemPrompt = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        notifManager.canRequestSystemPermission(this@MainActivity)
+                    AlertDialog(
+                        onDismissRequest = { showEnableNotificationsDialog = false },
+                        containerColor = AlaktraCard,
+                        title = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.NotificationsActive,
+                                    contentDescription = null,
+                                    tint = AlaktraMint
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = stringResource(R.string.notif_permission_title),
+                                    color = AlaktraTextPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        },
+                        text = {
+                            Text(
+                                text = stringResource(R.string.notif_permission_body),
+                                color = AlaktraTextSecondary
+                            )
+                        },
+                        confirmButton = {
+                            Button(
+                                onClick = {
+                                    showEnableNotificationsDialog = false
+                                    if (canShowSystemPrompt) {
+                                        notifManager.markPermissionPrompted()
+                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    } else {
+                                        notifManager.openNotificationSettings(this@MainActivity)
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = AlaktraMint,
+                                    contentColor = Color(0xFF041C12)
+                                ),
+                                modifier = Modifier.testTag("notif_permission_confirm_button")
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        if (canShowSystemPrompt) R.string.notif_permission_allow
+                                        else R.string.notif_permission_open_settings
+                                    ),
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(
+                                onClick = {
+                                    notifManager.setPermissionDialogDismissed(true)
+                                    showEnableNotificationsDialog = false
+                                },
+                                modifier = Modifier.testTag("notif_permission_dismiss_button")
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.notif_permission_not_now),
+                                    color = AlaktraTextSecondary
+                                )
+                            }
+                        }
+                    )
                 }
             }
         }

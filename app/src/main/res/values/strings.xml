@@ -64,4 +64,14 @@
     <string name="daily_mixes_subtitle">5 fresh playlists • 30 songs each • New every day</string>
     <string name="daily_mix_refreshes_tomorrow">Refreshes daily</string>
     <string name="daily_mix_play_cd">Play %1$s</string>
+    <string name="notif_permission_title">Enable Notifications</string>
+    <string name="notif_permission_body">Allow notifications to receive real-time announcements, new music updates, and direct messages from Alaktra.</string>
+    <string name="notif_permission_allow">Allow</string>
+    <string name="notif_permission_open_settings">Open Settings</string>
+    <string name="notif_permission_not_now">Not Now</string>
+    <string name="profile_notifications_title">Push Notifications</string>
+    <string name="profile_notifications_enabled">Allowed • Receiving announcements &amp; direct updates</string>
+    <string name="profile_notifications_disabled">Blocked • Tap to allow notification permission</string>
+    <string name="profile_notifications_enable_btn">Enable</string>
+    <string name="profile_notifications_manage_btn">Settings</string>
 </resources>

@@ -58,7 +58,7 @@ fun PlaylistScreen(
     onBack: () -> Unit,
     onNavigateToAddSongs: () -> Unit,
     onNavigateToPlaylistSelect: (Song) -> Unit = {},
-    onViewSongArtist: (Song) -> Unit = {}
+    onSelectArtist: (Int, String) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     var songs by remember(playlistId) { mutableStateOf<List<Song>>(emptyList()) }
@@ -92,6 +92,19 @@ fun PlaylistScreen(
     val playbackState by audioController.uiState.collectAsState()
     val downloadProgress by repository.downloadManager.downloadProgress.collectAsState()
     val liveDownloadedSongs by repository.downloadedSongsFlow.collectAsState(initial = emptyList())
+    val membershipVersion by repository.playlistMembershipVersion.collectAsState(initial = 0L)
+
+    LaunchedEffect(playlistId, membershipVersion) {
+        if (membershipVersion > 0L &&
+            !isDownloadedPlaylist &&
+            !isLikedPlaylist &&
+            !isOfflineBackup &&
+            !isFusePlaylist &&
+            !isDailyPlaylist
+        ) {
+            songs = repository.getCachedPlaylistSongs(playlistId)
+        }
+    }
 
     val displaySongs = if (isDownloadedPlaylist) liveDownloadedSongs else songs
     val contextUri = when {
@@ -721,15 +734,14 @@ fun PlaylistScreen(
 
     selectedSongForMenu?.let { song ->
         val isDownloaded = !isFusePlaylist && (song.isDownloaded || (downloadProgress[song.id] == null && song.localPath != null))
+        val editablePlaylistIds by repository.observeEditablePlaylistIdsForSong(song.id)
+            .collectAsState(initial = emptySet())
         SongMenuBottomSheet(
             song = song,
             isDownloaded = isDownloaded,
+            isAddedToPlaylist = editablePlaylistIds.isNotEmpty(),
             allowDownload = !isFusePlaylist,
             onDismiss = { selectedSongForMenu = null },
-            onPlayNext = {
-                audioController.playNext(song)
-                Toast.makeText(context, "Playing next: ${song.title}", Toast.LENGTH_SHORT).show()
-            },
             onAddToQueue = {
                 audioController.addToQueue(song)
                 Toast.makeText(context, "Added to queue: ${song.title}", Toast.LENGTH_SHORT).show()
@@ -737,16 +749,14 @@ fun PlaylistScreen(
             onAddToPlaylist = {
                 onNavigateToPlaylistSelect(song)
             },
-            onViewArtist = { onViewSongArtist(song) },
-            onRemoveFromPlaylist = if (!isDownloadedPlaylist && !isLikedPlaylist && !isOfflineBackup && !isFusePlaylist && !isDailyPlaylist) {
-                {
-                    scope.launch {
-                        repository.removeSongFromPlaylist(playlistId, song.id)
-                        songs = songs.filter { it.id != song.id }
-                        Toast.makeText(context, "Removed from playlist", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            } else null,
+            onSelectArtist = { artistId, artistName ->
+                onSelectArtist(artistId, artistName)
+            },
+            resolveArtistAvatar = { id, name ->
+                repository.peekCachedArtists()
+                    .firstOrNull { (id > 0 && it.id == id) || it.name.equals(name, ignoreCase = true) }
+                    ?.avatarUrl.orEmpty()
+            },
             onToggleDownload = {
                 if (!isFusePlaylist) {
                     scope.launch {

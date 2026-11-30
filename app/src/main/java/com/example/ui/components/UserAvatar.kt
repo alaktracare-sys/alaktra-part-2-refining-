@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -69,6 +70,7 @@ fun UserAvatar(
     modifier: Modifier = Modifier,
     iconSize: Dp = (size * 0.5f),
     borderWidth: Dp = 1.dp,
+    shape: Shape = CircleShape,
     defaultFallbackToFirstPreset: Boolean = false,
     contentDescription: String = "Profile Avatar"
 ) {
@@ -97,9 +99,9 @@ fun UserAvatar(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(size)
-            .clip(CircleShape)
+            .clip(shape)
             .background(bgBrush)
-            .border(borderWidth, borderColor, CircleShape)
+            .border(borderWidth, borderColor, shape)
     ) {
         if (hasImageUrl && !imageFailed && !avatarUrl.isNullOrBlank()) {
             AsyncImage(

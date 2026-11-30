@@ -1399,10 +1399,10 @@ function buildNotificationsPage() {
       </div>
       <div class="card">
         <h3>Active Devices & Reach</h3>
-        <div class="sub">Status of push notification server</div>
+        <div class="sub">Status of Firebase Cloud Messaging (FCM)</div>
         <div style="padding:20px 0;text-align:center">
-          <div class="score" id="ntDeviceCount" style="color:var(--acc-ink)">Active</div>
-          <div style="font-size:13px;color:var(--muted);margin-top:6px">Encrypted Direct Delivery Pipe Ready</div>
+          <div class="score" id="ntDeviceCount" style="color:var(--acc-ink)">Checking...</div>
+          <div id="ntStatusSub" style="font-size:13px;color:var(--muted);margin-top:6px">Checking FCM credentials...</div>
         </div>
       </div>
     </div>
@@ -1487,10 +1487,14 @@ function buildNotificationsPage() {
         method: 'POST',
         body: { title, message, recipient_type, target_user_ids, target_usernames }
       });
-      if (recipient_type === 'selected') {
-        toast(`Notification sent to ${target_usernames.map(u => '@' + u).join(', ')}!`);
+      if (res.fcm_enabled) {
+        if (recipient_type === 'selected') {
+          toast(`Push delivered to ${res.fcm_sent || 0} device(s) for ${target_usernames.map(u => '@' + u).join(', ')}!`);
+        } else {
+          toast(`Broadcast pushed via FCM to ${res.fcm_sent || 0} device(s)!`);
+        }
       } else {
-        toast(`Broadcast notification created for ${res.sent_count || 0} device(s)!`);
+        toast(`Saved to history only — ${res.fcm_error || 'FCM not configured'}`, 'err');
       }
       $('#ntTitle').value = '';
       $('#ntBody').value = '';
@@ -1509,7 +1513,23 @@ function buildNotificationsPage() {
 async function loadNotificationsData() {
   buildNotificationsPage();
   try {
-    const list = await api('/notifications');
+    const [list, st] = await Promise.all([
+      api('/notifications'),
+      api('/notifications/status').catch(() => null),
+    ]);
+    if (st) {
+      const scoreEl = $('#ntDeviceCount');
+      const subEl = $('#ntStatusSub');
+      if (st.enabled) {
+        scoreEl.textContent = `${num(st.real_token_count || 0)} Device${(st.real_token_count || 0) === 1 ? '' : 's'}`;
+        scoreEl.style.color = 'var(--acc-ink)';
+        subEl.textContent = `FCM V1 Live (${st.credentials_file || 'service account'})`;
+      } else {
+        scoreEl.textContent = 'Setup Needed';
+        scoreEl.style.color = '#f59e0b';
+        subEl.textContent = st.error || 'Place Firebase service account JSON in server/';
+      }
+    }
     const wrap = $('#notifHistoryWrap');
     if (!list || !list.length) {
       wrap.innerHTML = '<div class="empty">No notifications sent yet.</div>';

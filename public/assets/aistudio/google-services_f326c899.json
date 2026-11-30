@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "551890240760",
+    "project_id": "alaktra-music",
+    "storage_bucket": "alaktra-music.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:551890240760:android:b5000e5e80ba59b13de70d",
+        "android_client_info": {
+          "package_name": "com.aistudio.musicplayer.yuzkru"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCP5ztGEUbblPFtMDa-H_vdyUl2Zd0WmX0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

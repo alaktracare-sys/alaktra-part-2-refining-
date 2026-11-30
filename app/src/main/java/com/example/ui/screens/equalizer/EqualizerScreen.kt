@@ -2,155 +2,472 @@ package com.example.ui.screens.equalizer
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Headset
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.AudioController
 import com.example.audio.EqualizerManager
-import com.example.ui.theme.*
+import com.example.ui.theme.AlaktraBackground
+import com.example.ui.theme.AlaktraBorder
+import com.example.ui.theme.AlaktraCard
+import com.example.ui.theme.AlaktraCardElevated
+import com.example.ui.theme.AlaktraCyan
+import com.example.ui.theme.AlaktraMint
+import com.example.ui.theme.AlaktraSurface
+import com.example.ui.theme.AlaktraTextMuted
+import com.example.ui.theme.AlaktraTextPrimary
+import com.example.ui.theme.AlaktraTextSecondary
+import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EqualizerScreen(
     audioController: AudioController,
     onBack: () -> Unit
 ) {
     val eq = audioController.equalizerManager
-    val isEnabled by eq.isEnabled.collectAsState()
     val currentPreset by eq.currentPreset.collectAsState()
     val bandGains by eq.bandGainsDb.collectAsState()
     val bassBoost by eq.bassBoostStrength.collectAsState()
     val virtualizer by eq.virtualizerStrength.collectAsState()
-    val playbackState by audioController.uiState.collectAsState()
 
-    // Smooth animation for frequency curve nodes
-    val animGain0 by animateFloatAsState(targetValue = bandGains.getOrElse(0) { 0 }.toFloat(), animationSpec = tween(180), label = "g0")
-    val animGain1 by animateFloatAsState(targetValue = bandGains.getOrElse(1) { 0 }.toFloat(), animationSpec = tween(180), label = "g1")
-    val animGain2 by animateFloatAsState(targetValue = bandGains.getOrElse(2) { 0 }.toFloat(), animationSpec = tween(180), label = "g2")
-    val animGain3 by animateFloatAsState(targetValue = bandGains.getOrElse(3) { 0 }.toFloat(), animationSpec = tween(180), label = "g3")
-    val animGain4 by animateFloatAsState(targetValue = bandGains.getOrElse(4) { 0 }.toFloat(), animationSpec = tween(180), label = "g4")
-    val animatedGains = listOf(animGain0, animGain1, animGain2, animGain3, animGain4)
+    // Smoothly animate the 7 band nodes on preset changes and reset
+    val animGain0 by animateFloatAsState(targetValue = bandGains.getOrElse(0) { 0 }.toFloat(), animationSpec = tween(130), label = "g0")
+    val animGain1 by animateFloatAsState(targetValue = bandGains.getOrElse(1) { 0 }.toFloat(), animationSpec = tween(130), label = "g1")
+    val animGain2 by animateFloatAsState(targetValue = bandGains.getOrElse(2) { 0 }.toFloat(), animationSpec = tween(130), label = "g2")
+    val animGain3 by animateFloatAsState(targetValue = bandGains.getOrElse(3) { 0 }.toFloat(), animationSpec = tween(130), label = "g3")
+    val animGain4 by animateFloatAsState(targetValue = bandGains.getOrElse(4) { 0 }.toFloat(), animationSpec = tween(130), label = "g4")
+    val animGain5 by animateFloatAsState(targetValue = bandGains.getOrElse(5) { 0 }.toFloat(), animationSpec = tween(130), label = "g5")
+    val animGain6 by animateFloatAsState(targetValue = bandGains.getOrElse(6) { 0 }.toFloat(), animationSpec = tween(130), label = "g6")
+    val animatedGains = listOf(animGain0, animGain1, animGain2, animGain3, animGain4, animGain5, animGain6)
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        "Equalizer",
-                        color = AlaktraTextPrimary,
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = AlaktraTextPrimary
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { eq.resetToFlat() }) {
-                        Icon(
-                            imageVector = Icons.Default.RestartAlt,
-                            contentDescription = "Reset to Flat",
-                            tint = AlaktraMint
-                        )
-                    }
-                },
-                expandedHeight = 52.dp,
-                windowInsets = WindowInsets(top = 8.dp),
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = AlaktraBackground)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(AlaktraBackground),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxHeight()
+                .fillMaxWidth()
+                .widthIn(max = 620.dp)
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Spacer(modifier = Modifier.height(4.dp))
+
+            // 1. Header Row: Back Circle + EQUALIZER Pill + Reset Circle
+            EqualizerHeaderRow(
+                onBack = onBack,
+                onReset = { eq.resetToFlat() }
             )
-        },
-        containerColor = AlaktraBackground,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0)
-    ) { padding ->
-        Box(
+
+            // 2. Angular 7-Node Frequency Response Graph
+            FrequencyResponseGraphCard(animatedGains = animatedGains)
+
+            // 3. PRESETS Section (2x3 Grid)
+            Text(
+                text = "PRESETS",
+                color = AlaktraTextSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.2.sp,
+                modifier = Modifier.padding(start = 4.dp)
+            )
+            PresetsGridCard(
+                currentPreset = currentPreset,
+                onSelectPreset = { eq.selectPreset(it) }
+            )
+
+            // 4. CUSTOM Section (7-Band Vertical Faders)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "CUSTOM",
+                    color = AlaktraTextSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.2.sp
+                )
+                Text(
+                    text = if (currentPreset.equals("Custom", ignoreCase = true)) "Custom" else currentPreset,
+                    color = if (currentPreset.equals("Custom", ignoreCase = true)) AlaktraMint else AlaktraTextSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            CustomSevenBandCard(
+                bandGains = bandGains,
+                onBandGainChange = { idx, gain -> eq.setBandGain(idx, gain) }
+            )
+
+            // 5. Bottom Effects Row: Bass & Surround
+            BottomAcousticEffectsRow(
+                bassBoost = bassBoost,
+                virtualizer = virtualizer,
+                onBassChange = { eq.setBassBoost(it) },
+                onSurroundChange = { eq.setVirtualizer(it) }
+            )
+
+            // Clearance for floating mini-player & bottom navigation dock
+            Spacer(
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .height(148.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun EqualizerHeaderRow(
+    onBack: () -> Unit,
+    onReset: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Surface(
+            onClick = onBack,
+            shape = CircleShape,
+            color = AlaktraCard,
+            border = BorderStroke(1.dp, AlaktraBorder),
+            modifier = Modifier
+                .size(48.dp)
+                .testTag("eq_back_button")
+        ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                    tint = AlaktraTextPrimary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = AlaktraCard,
+            border = BorderStroke(1.dp, AlaktraBorder),
+            modifier = Modifier
+                .weight(1f)
+                .height(48.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                Text(
+                    text = "EQUALIZER",
+                    color = AlaktraTextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.2.sp,
+                    maxLines = 1
+                )
+            }
+        }
+
+        Surface(
+            onClick = onReset,
+            shape = CircleShape,
+            color = AlaktraCard,
+            border = BorderStroke(1.dp, AlaktraBorder),
+            modifier = Modifier
+                .size(48.dp)
+                .testTag("eq_reset_button")
+        ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                Icon(
+                    imageVector = Icons.Default.RestartAlt,
+                    contentDescription = "Reset to Flat",
+                    tint = AlaktraMint,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FrequencyResponseGraphCard(animatedGains: List<Float>) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = AlaktraCard,
+        border = BorderStroke(1.dp, AlaktraBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(164.dp)
+    ) {
+        Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = padding.calculateTopPadding()),
-            contentAlignment = Alignment.TopCenter
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            // dB Scale Labels
             Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .widthIn(max = 760.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(start = 20.dp, top = 6.dp, end = 20.dp, bottom = 8.dp)
+                modifier = Modifier.fillMaxHeight(),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.End
             ) {
-                // Now Playing Info Banner (if active)
-                playbackState.currentSong?.let { song ->
-                    Surface(
-                        color = AlaktraSurface.copy(alpha = 0.5f),
-                        shape = RoundedCornerShape(14.dp),
-                        border = CardDefaults.outlinedCardBorder().copy(brush = Brush.linearGradient(listOf(AlaktraBorder, AlaktraBorder))),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 16.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                Text(
+                    text = "+12dB",
+                    color = AlaktraTextMuted,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = "0dB",
+                    color = AlaktraTextSecondary,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "-12dB",
+                    color = AlaktraTextMuted,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+
+            Spacer(modifier = Modifier.width(10.dp))
+
+            val strokePath = remember { Path() }
+            val fillPath = remember { Path() }
+            val points = remember { ArrayList<Offset>(EqualizerManager.BAND_COUNT) }
+
+            Canvas(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+            ) {
+                val w = size.width
+                val h = size.height
+                val padX = 8.dp.toPx()
+                val padY = 8.dp.toPx()
+                val usableW = (w - padX * 2f).coerceAtLeast(1f)
+                val usableH = (h - padY * 2f).coerceAtLeast(1f)
+                val midY = padY + usableH / 2f
+                val topY = padY
+                val bottomY = padY + usableH
+                val maxDbRange = 12f
+
+                // Reference horizontal grid lines (+12dB, +6dB, 0dB, -6dB, -12dB)
+                val gridStroke = 1.dp.toPx()
+                drawLine(
+                    color = Color.White.copy(alpha = 0.08f),
+                    start = Offset(0f, topY),
+                    end = Offset(w, topY),
+                    strokeWidth = gridStroke
+                )
+                drawLine(
+                    color = Color.White.copy(alpha = 0.04f),
+                    start = Offset(0f, (topY + midY) / 2f),
+                    end = Offset(w, (topY + midY) / 2f),
+                    strokeWidth = gridStroke
+                )
+                drawLine(
+                    color = Color.White.copy(alpha = 0.16f),
+                    start = Offset(0f, midY),
+                    end = Offset(w, midY),
+                    strokeWidth = gridStroke
+                )
+                drawLine(
+                    color = Color.White.copy(alpha = 0.04f),
+                    start = Offset(0f, (midY + bottomY) / 2f),
+                    end = Offset(w, (midY + bottomY) / 2f),
+                    strokeWidth = gridStroke
+                )
+                drawLine(
+                    color = Color.White.copy(alpha = 0.08f),
+                    start = Offset(0f, bottomY),
+                    end = Offset(w, bottomY),
+                    strokeWidth = gridStroke
+                )
+
+                points.clear()
+                val count = animatedGains.size.coerceAtLeast(1)
+                val divisor = (count - 1).coerceAtLeast(1)
+                for (i in 0 until count) {
+                    val gainDb = animatedGains[i]
+                    val x = padX + (i.toFloat() / divisor) * usableW
+                    val normalized = (gainDb / maxDbRange).coerceIn(-1f, 1f)
+                    val y = midY - (normalized * (usableH / 2f))
+                    points.add(Offset(x, y))
+                }
+
+                if (points.isNotEmpty()) {
+                    // Angular straight-line polyline connecting the 7 band nodes
+                    strokePath.reset()
+                    strokePath.moveTo(points[0].x, points[0].y)
+                    for (i in 1 until points.size) {
+                        strokePath.lineTo(points[i].x, points[i].y)
+                    }
+
+                    fillPath.reset()
+                    fillPath.addPath(strokePath)
+                    fillPath.lineTo(points.last().x, bottomY)
+                    fillPath.lineTo(points.first().x, bottomY)
+                    fillPath.close()
+
+                    drawPath(
+                        path = fillPath,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                AlaktraMint.copy(alpha = 0.28f),
+                                AlaktraCyan.copy(alpha = 0.07f),
+                                Color.Transparent
+                            ),
+                            startY = topY,
+                            endY = bottomY
+                        )
+                    )
+
+                    drawPath(
+                        path = strokePath,
+                        brush = Brush.horizontalGradient(listOf(AlaktraMint, AlaktraCyan)),
+                        style = Stroke(
+                            width = 2.5.dp.toPx(),
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round
+                        )
+                    )
+
+                    for (i in 0 until points.size) {
+                        val pt = points[i]
+                        drawCircle(
+                            color = AlaktraMint.copy(alpha = 0.24f),
+                            radius = 8.dp.toPx(),
+                            center = pt
+                        )
+                        drawCircle(
+                            color = Color(0xFF041C12),
+                            radius = 5.dp.toPx(),
+                            center = pt
+                        )
+                        drawCircle(
+                            color = AlaktraMint,
+                            radius = 3.5.dp.toPx(),
+                            center = pt
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PresetsGridCard(
+    currentPreset: String,
+    onSelectPreset: (String) -> Unit
+) {
+    val rows = remember { EqualizerManager.PRESETS.chunked(3) }
+
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = AlaktraCard,
+        border = BorderStroke(1.dp, AlaktraBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            rows.forEach { rowPresets ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    rowPresets.forEach { preset ->
+                        val isSelected = currentPreset.equals(preset.name, ignoreCase = true)
+                        Surface(
+                            onClick = { onSelectPreset(preset.name) },
+                            shape = RoundedCornerShape(50),
+                            color = if (isSelected) AlaktraMint else AlaktraCardElevated,
+                            border = if (isSelected) null else BorderStroke(1.dp, AlaktraBorder),
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .heightIn(min = 40.dp)
+                                .testTag("eq_preset_${preset.name.lowercase().replace(" ", "_")}")
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(CircleShape)
-                                    .background(AlaktraMint.copy(alpha = 0.15f))
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 9.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.MusicNote,
-                                    contentDescription = null,
-                                    tint = AlaktraMint,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "LIVE AUDIO FX",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        letterSpacing = 1.sp
-                                    ),
-                                    color = AlaktraMint
-                                )
-                                Text(
-                                    text = "${song.title} • ${song.artist}",
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = AlaktraTextPrimary,
+                                    text = preset.name,
+                                    color = if (isSelected) Color(0xFF041C12) else AlaktraTextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -158,467 +475,284 @@ fun EqualizerScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
 
-                // Master Toggle Card
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = AlaktraCard),
-                    shape = RoundedCornerShape(16.dp),
-                    border = CardDefaults.outlinedCardBorder().copy(brush = Brush.linearGradient(listOf(AlaktraBorder, AlaktraBorder))),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isEnabled) AlaktraMint.copy(alpha = 0.15f) else Color.White.copy(alpha = 0.05f))
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.GraphicEq,
-                                    contentDescription = null,
-                                    tint = if (isEnabled) AlaktraMint else AlaktraTextMuted,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(14.dp))
-                            Column {
-                                Text(
-                                    text = "Equalizer Processing",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = AlaktraTextPrimary
-                                )
-                                Text(
-                                    text = if (isEnabled) "Active sound shaping applied" else "Bypassed (Flat response)",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (isEnabled) AlaktraMint else AlaktraTextSecondary
-                                )
-                            }
-                        }
-
-                        Switch(
-                            checked = isEnabled,
-                            onCheckedChange = { eq.setEnabled(it) },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color(0xFF041C12),
-                                checkedTrackColor = AlaktraMint,
-                                uncheckedThumbColor = AlaktraTextMuted,
-                                uncheckedTrackColor = AlaktraSurface
-                            )
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Visualizer Curve Graph Card
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = AlaktraCard),
-                    shape = RoundedCornerShape(18.dp),
-                    border = CardDefaults.outlinedCardBorder().copy(brush = Brush.linearGradient(listOf(AlaktraBorder, AlaktraBorder))),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(190.dp)
-                ) {
-                    Box(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = "FREQUENCY RESPONSE",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        letterSpacing = 1.sp
-                                    ),
-                                    color = AlaktraTextSecondary
-                                )
-                                Text(
-                                    text = "$currentPreset Mode",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = AlaktraMint
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            // Interactive Canvas (Zero-allocation DrawScope)
-                            val strokePath = remember { Path() }
-                            val fillPath = remember { Path() }
-                            val points = remember { ArrayList<Offset>(10) }
-
-                            Box(modifier = Modifier.fillMaxSize()) {
-                                Canvas(modifier = Modifier.fillMaxSize()) {
-                                    val w = size.width
-                                    val h = size.height
-                                    val midY = h / 2f
-                                    val maxDbRange = 12f
-
-                                    // Subtle horizontal grid lines at +12dB, 0dB, -12dB
-                                    drawLine(
-                                        color = Color.White.copy(alpha = 0.05f),
-                                        start = Offset(0f, 0f),
-                                        end = Offset(w, 0f),
-                                        strokeWidth = 1.dp.toPx()
-                                    )
-                                    drawLine(
-                                        color = Color.White.copy(alpha = 0.12f),
-                                        start = Offset(0f, midY),
-                                        end = Offset(w, midY),
-                                        strokeWidth = 1.dp.toPx()
-                                    )
-                                    drawLine(
-                                        color = Color.White.copy(alpha = 0.05f),
-                                        start = Offset(0f, h),
-                                        end = Offset(w, h),
-                                        strokeWidth = 1.dp.toPx()
-                                    )
-
-                                    points.clear()
-                                    val count = animatedGains.size
-                                    val divisor = (count - 1).coerceAtLeast(1)
-                                    for (index in 0 until count) {
-                                        val gainDb = animatedGains[index]
-                                        val x = (index.toFloat() / divisor) * w
-                                        val normalized = (gainDb / maxDbRange).coerceIn(-1f, 1f)
-                                        val y = midY - (normalized * (h * 0.42f))
-                                        points.add(Offset(x, y))
-                                    }
-
-                                    if (points.isNotEmpty()) {
-                                        // Build smooth cubic Bezier path
-                                        strokePath.reset()
-                                        strokePath.moveTo(points[0].x, points[0].y)
-                                        for (i in 0 until points.size - 1) {
-                                            val p0 = points[i]
-                                            val p1 = points[i + 1]
-                                            val cx = (p0.x + p1.x) / 2f
-                                            strokePath.cubicTo(cx, p0.y, cx, p1.y, p1.x, p1.y)
-                                        }
-
-                                        // Build gradient fill path
-                                        fillPath.reset()
-                                        fillPath.addPath(strokePath)
-                                        fillPath.lineTo(w, h)
-                                        fillPath.lineTo(0f, h)
-                                        fillPath.close()
-
-                                        val curveBrush = if (isEnabled) {
-                                            Brush.horizontalGradient(listOf(AlaktraMint, AlaktraCyan))
-                                        } else {
-                                            Brush.horizontalGradient(listOf(AlaktraTextMuted, AlaktraTextMuted))
-                                        }
-
-                                        val fillBrush = if (isEnabled) {
-                                            Brush.verticalGradient(
-                                                listOf(
-                                                    AlaktraMint.copy(alpha = 0.35f),
-                                                    AlaktraCyan.copy(alpha = 0.08f),
-                                                    Color.Transparent
-                                                )
-                                            )
-                                        } else {
-                                            Brush.verticalGradient(
-                                                listOf(
-                                                    Color.White.copy(alpha = 0.06f),
-                                                    Color.Transparent
-                                                )
-                                            )
-                                        }
-
-                                        drawPath(path = fillPath, brush = fillBrush)
-                                        drawPath(
-                                            path = strokePath,
-                                            brush = curveBrush,
-                                            style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
-                                        )
-
-                                        // Draw node dots
-                                        for (i in 0 until points.size) {
-                                            val pt = points[i]
-                                            drawCircle(
-                                                color = if (isEnabled) Color(0xFF041C12) else Color(0xFF1E2028),
-                                                radius = 6.dp.toPx(),
-                                                center = pt
-                                            )
-                                            drawCircle(
-                                                color = if (isEnabled) AlaktraMint else AlaktraTextSecondary,
-                                                radius = 4.dp.toPx(),
-                                                center = pt
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(18.dp))
-
-                // Presets Horizontal Slider
-                Text(
-                    text = "Acoustic Presets",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = AlaktraTextPrimary
+@Composable
+private fun CustomSevenBandCard(
+    bandGains: List<Int>,
+    onBandGainChange: (bandIndex: Int, gainDb: Int) -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = AlaktraCard,
+        border = BorderStroke(1.dp, AlaktraBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            EqualizerManager.DEFAULT_FREQUENCY_LABELS.forEachIndexed { index, freqLabel ->
+                val gainDb = bandGains.getOrElse(index) { 0 }.coerceIn(-12, 12)
+                VerticalBandFader(
+                    bandIndex = index,
+                    gainDb = gainDb,
+                    freqLabel = freqLabel,
+                    onGainChange = { newGain -> onBandGainChange(index, newGain) },
+                    modifier = Modifier.weight(1f)
                 )
-                Spacer(modifier = Modifier.height(10.dp))
+            }
+        }
+    }
+}
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    EqualizerManager.PRESETS.forEach { preset ->
-                        val isSelected = currentPreset.equals(preset.name, ignoreCase = true)
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = if (isSelected) AlaktraMint else AlaktraSurface,
-                            contentColor = if (isSelected) Color(0xFF041C12) else AlaktraTextPrimary,
-                            border = if (isSelected) null else CardDefaults.outlinedCardBorder().copy(brush = Brush.linearGradient(listOf(AlaktraBorder, AlaktraBorder))),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(20.dp))
-                                .clickable { eq.selectPreset(preset.name) }
-                        ) {
-                            Text(
-                                text = preset.name,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium
-                                ),
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                            )
+@Composable
+private fun VerticalBandFader(
+    bandIndex: Int,
+    gainDb: Int,
+    freqLabel: String,
+    onGainChange: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val density = LocalDensity.current
+    var trackHeightPx by remember { mutableIntStateOf(0) }
+    val currentOnGainChange by rememberUpdatedState(onGainChange)
+    val currentGain by rememberUpdatedState(gainDb)
+    val padYPx = with(density) { 10.dp.toPx() }
+
+    fun yToGain(y: Float): Int {
+        val h = trackHeightPx.toFloat()
+        if (h <= padYPx * 2f) return currentGain
+        val usable = (h - padYPx * 2f).coerceAtLeast(1f)
+        val fraction = (1f - ((y - padYPx) / usable)).coerceIn(0f, 1f)
+        return (-12f + fraction * 24f).roundToInt().coerceIn(-12, 12)
+    }
+
+    val gainText = when {
+        gainDb > 0 -> "+$gainDb"
+        else -> "$gainDb"
+    }
+
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = gainText,
+            color = if (gainDb != 0) AlaktraMint else AlaktraTextSecondary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(148.dp)
+                .onSizeChanged { trackHeightPx = it.height }
+                .pointerInput(bandIndex) {
+                    detectTapGestures { offset ->
+                        val next = yToGain(offset.y)
+                        if (next != currentGain) {
+                            currentOnGainChange(next)
                         }
                     }
                 }
-
-                Spacer(modifier = Modifier.height(22.dp))
-
-                // 5-Band Slider Controllers
-                Text(
-                    text = "Graphic Equalizer (5-Band)",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = AlaktraTextPrimary
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = AlaktraCard),
-                    shape = RoundedCornerShape(16.dp),
-                    border = CardDefaults.outlinedCardBorder().copy(brush = Brush.linearGradient(listOf(AlaktraBorder, AlaktraBorder))),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        EqualizerManager.DEFAULT_FREQUENCY_LABELS.forEachIndexed { index, label ->
-                            val gainDb = bandGains.getOrElse(index) { 0 }
-                            val subLabel = when (index) {
-                                0 -> "Sub-Bass"
-                                1 -> "Bass"
-                                2 -> "Midrange"
-                                3 -> "Upper Mid"
-                                4 -> "Treble"
-                                else -> ""
+                .pointerInput(bandIndex) {
+                    detectVerticalDragGestures(
+                        onDragStart = { offset ->
+                            val next = yToGain(offset.y)
+                            if (next != currentGain) {
+                                currentOnGainChange(next)
                             }
-
-                            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = AlaktraTextPrimary
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = "($subLabel)",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = AlaktraTextSecondary
-                                        )
-                                    }
-
-                                    Surface(
-                                        color = if (gainDb != 0) AlaktraMint.copy(alpha = 0.15f) else Color.White.copy(alpha = 0.05f),
-                                        shape = RoundedCornerShape(8.dp)
-                                    ) {
-                                        Text(
-                                            text = when {
-                                                gainDb > 0 -> "+$gainDb dB"
-                                                gainDb < 0 -> "$gainDb dB"
-                                                else -> "0 dB"
-                                            },
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = if (gainDb != 0) AlaktraMint else AlaktraTextSecondary,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                        )
-                                    }
-                                }
-
-                                Slider(
-                                    value = gainDb.toFloat(),
-                                    onValueChange = { eq.setBandGain(index, it.toInt()) },
-                                    valueRange = -12f..12f,
-                                    steps = 23,
-                                    enabled = isEnabled,
-                                    colors = SliderDefaults.colors(
-                                        thumbColor = AlaktraMint,
-                                        activeTrackColor = AlaktraMint,
-                                        inactiveTrackColor = AlaktraSurface,
-                                        disabledThumbColor = AlaktraTextMuted,
-                                        disabledActiveTrackColor = AlaktraTextMuted
-                                    ),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-
-                            if (index < EqualizerManager.DEFAULT_FREQUENCY_LABELS.size - 1) {
-                                Divider(
-                                    color = AlaktraBorder.copy(alpha = 0.6f),
-                                    modifier = Modifier.padding(vertical = 4.dp)
-                                )
+                        },
+                        onVerticalDrag = { change, _ ->
+                            change.consume()
+                            val next = yToGain(change.position.y)
+                            if (next != currentGain) {
+                                currentOnGainChange(next)
                             }
                         }
-                    }
+                    )
                 }
+                .testTag("eq_band_slider_$bandIndex")
+        ) {
+            val centerX = size.width / 2f
+            val topY = padYPx
+            val bottomY = (size.height - padYPx).coerceAtLeast(topY + 1f)
+            val usableH = bottomY - topY
+            val midY = topY + usableH / 2f
+            val fraction = ((gainDb + 12f) / 24f).coerceIn(0f, 1f)
+            val thumbY = bottomY - (fraction * usableH)
 
-                Spacer(modifier = Modifier.height(20.dp))
+            // Inactive background track
+            drawLine(
+                color = AlaktraSurface,
+                start = Offset(centerX, topY),
+                end = Offset(centerX, bottomY),
+                strokeWidth = 4.dp.toPx(),
+                cap = StrokeCap.Round
+            )
 
-                // Acoustic FX: Bass Boost & 3D Virtualizer
-                Text(
-                    text = "Acoustic Effects",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = AlaktraTextPrimary
-                )
-                Spacer(modifier = Modifier.height(10.dp))
+            // Center 0dB tick mark
+            drawLine(
+                color = AlaktraBorder,
+                start = Offset(centerX - 7.dp.toPx(), midY),
+                end = Offset(centerX + 7.dp.toPx(), midY),
+                strokeWidth = 1.5.dp.toPx(),
+                cap = StrokeCap.Round
+            )
 
+            // Active mint track fill from bottom up to thumb
+            drawLine(
+                color = AlaktraMint,
+                start = Offset(centerX, bottomY),
+                end = Offset(centerX, thumbY),
+                strokeWidth = 4.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+
+            // Thumb glow + border + core
+            drawCircle(
+                color = AlaktraMint.copy(alpha = 0.22f),
+                radius = 12.dp.toPx(),
+                center = Offset(centerX, thumbY)
+            )
+            drawCircle(
+                color = Color(0xFF041C12),
+                radius = 9.dp.toPx(),
+                center = Offset(centerX, thumbY)
+            )
+            drawCircle(
+                color = AlaktraMint,
+                radius = 7.5.dp.toPx(),
+                center = Offset(centerX, thumbY)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Text(
+            text = freqLabel,
+            color = AlaktraTextSecondary,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun BottomAcousticEffectsRow(
+    bassBoost: Int,
+    virtualizer: Int,
+    onBassChange: (Int) -> Unit,
+    onSurroundChange: (Int) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Bass Card
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = AlaktraCard,
+            border = BorderStroke(1.dp, AlaktraBorder),
+            modifier = Modifier.weight(1f)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Bass Boost Card
-                    Card(
-                        modifier = Modifier.weight(1f),
-                        colors = CardDefaults.cardColors(containerColor = AlaktraCard),
-                        shape = RoundedCornerShape(16.dp),
-                        border = CardDefaults.outlinedCardBorder().copy(brush = Brush.linearGradient(listOf(AlaktraBorder, AlaktraBorder)))
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .clip(CircleShape)
-                                        .background(AlaktraMint.copy(alpha = 0.15f))
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.GraphicEq,
-                                        contentDescription = null,
-                                        tint = AlaktraMint,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Column {
-                                    Text(
-                                        text = "Bass Boost",
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = AlaktraTextPrimary
-                                    )
-                                    Text(
-                                        text = "${(bassBoost / 10f).toInt()}%",
-                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                        color = AlaktraMint
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            Slider(
-                                value = bassBoost.toFloat(),
-                                onValueChange = { eq.setBassBoost(it.toInt()) },
-                                valueRange = 0f..1000f,
-                                enabled = isEnabled,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = AlaktraMint,
-                                    activeTrackColor = AlaktraMint,
-                                    inactiveTrackColor = AlaktraSurface
-                                ),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-
-                    // 3D Virtualizer Card
-                    Card(
-                        modifier = Modifier.weight(1f),
-                        colors = CardDefaults.cardColors(containerColor = AlaktraCard),
-                        shape = RoundedCornerShape(16.dp),
-                        border = CardDefaults.outlinedCardBorder().copy(brush = Brush.linearGradient(listOf(AlaktraBorder, AlaktraBorder)))
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .clip(CircleShape)
-                                        .background(AlaktraCyan.copy(alpha = 0.15f))
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Headset,
-                                        contentDescription = null,
-                                        tint = AlaktraCyan,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Column {
-                                    Text(
-                                        text = "3D Surround",
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = AlaktraTextPrimary
-                                    )
-                                    Text(
-                                        text = "${(virtualizer / 10f).toInt()}%",
-                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                        color = AlaktraCyan
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            Slider(
-                                value = virtualizer.toFloat(),
-                                onValueChange = { eq.setVirtualizer(it.toInt()) },
-                                valueRange = 0f..1000f,
-                                enabled = isEnabled,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = AlaktraCyan,
-                                    activeTrackColor = AlaktraCyan,
-                                    inactiveTrackColor = AlaktraSurface
-                                ),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
+                    Text(
+                        text = "Bass",
+                        color = AlaktraTextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "${(bassBoost / 10f).toInt()}%",
+                        color = AlaktraMint,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
+                Spacer(modifier = Modifier.height(4.dp))
+                Slider(
+                    value = bassBoost.toFloat(),
+                    onValueChange = { onBassChange(it.toInt()) },
+                    valueRange = 0f..1000f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = AlaktraMint,
+                        activeTrackColor = AlaktraMint,
+                        inactiveTrackColor = AlaktraSurface
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("eq_bass_slider")
+                )
+            }
+        }
 
-                Spacer(modifier = Modifier.height(160.dp))
+        // Surround Card
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = AlaktraCard,
+            border = BorderStroke(1.dp, AlaktraBorder),
+            modifier = Modifier.weight(1f)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Surround",
+                        color = AlaktraTextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "${(virtualizer / 10f).toInt()}%",
+                        color = AlaktraCyan,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Slider(
+                    value = virtualizer.toFloat(),
+                    onValueChange = { onSurroundChange(it.toInt()) },
+                    valueRange = 0f..1000f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = AlaktraCyan,
+                        activeTrackColor = AlaktraCyan,
+                        inactiveTrackColor = AlaktraSurface
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("eq_surround_slider")
+                )
             }
         }
     }

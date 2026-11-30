@@ -53,7 +53,9 @@ fun ClubScreen(
     repository: MusicRepository,
     audioController: AudioController,
     initialClubId: Int? = null,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onNavigateToPlaylistSelect: (Song) -> Unit = {},
+    onSelectArtist: (Int, String) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -497,20 +499,19 @@ fun ClubScreen(
 
     // SONG MENU BOTTOM SHEET
     selectedSongForMenu?.let { song ->
+        val editablePlaylistIds by repository.observeEditablePlaylistIdsForSong(song.id)
+            .collectAsState(initial = emptySet())
         SongMenuBottomSheet(
             song = song,
             isDownloaded = song.isDownloaded,
+            isAddedToPlaylist = editablePlaylistIds.isNotEmpty(),
             allowDownload = true,
             onDismiss = { selectedSongForMenu = null },
-            onPlayNext = {
-                audioController.playNext(song)
-                Toast.makeText(context, "Playing next: ${song.title}", Toast.LENGTH_SHORT).show()
-            },
             onAddToQueue = {
                 audioController.addToQueue(song)
                 Toast.makeText(context, "Added to queue: ${song.title}", Toast.LENGTH_SHORT).show()
             },
-            onAddToPlaylist = {},
+            onAddToPlaylist = { onNavigateToPlaylistSelect(song) },
             onToggleDownload = {
                 scope.launch {
                     if (song.isDownloaded) {
@@ -521,17 +522,13 @@ fun ClubScreen(
                     loadClubDetails(selectedClubId!!)
                 }
             },
-            onViewArtist = {},
-            onRemoveFromPlaylist = {
-                scope.launch {
-                    val res = repository.removeSongFromClub(selectedClubId!!, song.id)
-                    if (res.isSuccess) {
-                        Toast.makeText(context, "Removed from collaborative playlist", Toast.LENGTH_SHORT).show()
-                        loadClubDetails(selectedClubId!!)
-                    } else {
-                        Toast.makeText(context, "Could not remove song", Toast.LENGTH_SHORT).show()
-                    }
-                }
+            onSelectArtist = { artistId, artistName ->
+                onSelectArtist(artistId, artistName)
+            },
+            resolveArtistAvatar = { id, name ->
+                repository.peekCachedArtists()
+                    .firstOrNull { (id > 0 && it.id == id) || it.name.equals(name, ignoreCase = true) }
+                    ?.avatarUrl.orEmpty()
             }
         )
     }

@@ -63,6 +63,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -170,9 +171,33 @@ class MusicRepository(private val context: Context) {
         val artistsJob = async { getArtists(forceRefresh = false) }
         val dailyJob = async { getDailyPlaylists(forceRefresh = false) }
         songsJob.await()
-        playlistsJob.await()
+        val playlists = playlistsJob.await()
         artistsJob.await()
         dailyJob.await()
+        warmEditablePlaylistSongsAsync(playlists)
+    }
+
+    private fun warmEditablePlaylistSongsAsync(playlists: List<Playlist>) {
+        if (playlists.isEmpty()) return
+        repoScope.launch {
+            playlists
+                .filter { pl ->
+                    pl.id > 0 &&
+                        pl.songCount > 0 &&
+                        pl.isEditable &&
+                        !pl.isFuse &&
+                        !FuseCodeCodec.isFusePlaylistName(pl.name) &&
+                        !Playlist.isDailyPlaylistId(pl.id) &&
+                        !pl.name.equals("Liked Songs", ignoreCase = true)
+                }
+                .forEach { pl ->
+                    try {
+                        if (playlistDao.getPlaylistSongs(pl.id).isEmpty()) {
+                            getPlaylistSongs(pl.id, forceRefresh = false)
+                        }
+                    } catch (_: Exception) {}
+                }
+        }
     }
 
     init {
@@ -221,6 +246,7 @@ class MusicRepository(private val context: Context) {
     val cachedPlaylistsFlow: Flow<List<Playlist>> = playlistDao.getUserPlaylistsFlow(getEffectiveUserId()).map { list ->
         list.filter { !FuseCodeCodec.isPendingMarker(it.name) }.map { it.toPlaylist() }
     }
+    val playlistMembershipVersion: Flow<Long> = playlistDao.getPlaylistMembershipVersionFlow()
 
     suspend fun recordSongPlayed(song: Song, initialListenedSec: Long = 0L): Long {
         return appDatabase.insertListeningHistory(
@@ -275,19 +301,25 @@ class MusicRepository(private val context: Context) {
 
     private fun shouldSkipUnreachableServer(forceNetwork: Boolean): Boolean {
         if (forceNetwork) return false
-        val url = authPreferences.getServerBaseUrl()
-        val elapsed = System.currentTimeMillis() - lastUnreachableAtMs
-        return lastUnreachableAtMs > 0L && url == lastUnreachableUrl && elapsed in 0 until UNREACHABLE_COOLDOWN_MS
+        if (!com.example.util.NetworkConnectionManager.isServerReachable(context)) {
+            val url = authPreferences.getServerBaseUrl()
+            val elapsed = System.currentTimeMillis() - lastUnreachableAtMs
+            return lastUnreachableAtMs > 0L && url == lastUnreachableUrl && elapsed in 0 until UNREACHABLE_COOLDOWN_MS
+        }
+        lastUnreachableAtMs = 0L
+        return false
     }
 
     private fun markServerUnreachable() {
         lastUnreachableUrl = authPreferences.getServerBaseUrl()
         lastUnreachableAtMs = System.currentTimeMillis()
+        com.example.util.NetworkConnectionManager.reportServerUnreachable()
     }
 
     private fun markServerReachable() {
         lastUnreachableAtMs = 0L
         lastUnreachableUrl = ""
+        com.example.util.NetworkConnectionManager.reportServerReachable()
     }
 
     private fun updateReachabilityFromHttpCode(statusCode: Int) {
@@ -355,12 +387,14 @@ class MusicRepository(private val context: Context) {
 
     fun updateServerUrl(newUrl: String) {
         authPreferences.setServerBaseUrl(newUrl)
-        markServerReachable()
+        lastUnreachableAtMs = 0L
+        lastUnreachableUrl = ""
         lastPinSyncOffline = false
         synchronized(this) {
             cachedBaseUrl = authPreferences.getServerBaseUrl()
             apiInstance = buildApiService(cachedBaseUrl)
         }
+        com.example.util.NetworkConnectionManager.onServerUrlChanged()
     }
 
     suspend fun testUrl(testBaseUrl: String): Boolean = withContext(Dispatchers.IO) {
@@ -382,15 +416,22 @@ class MusicRepository(private val context: Context) {
 
     suspend fun testConnection(): Boolean = withContext(Dispatchers.IO) {
         try {
+            if (!com.example.util.NetworkConnectionManager.isDeviceOnline(context)) {
+                markServerUnreachable()
+                return@withContext false
+            }
+
             // 1. First probe the dedicated /health endpoint
             val healthResp = try { api.healthCheck() } catch (_: Exception) { null }
             if (healthResp != null && (healthResp.isSuccessful || healthResp.code() in 200..399)) {
+                markServerReachable()
                 return@withContext true
             }
 
             // 2. Next probe the songs catalog endpoint
             val songsResp = try { api.getSongs() } catch (_: Exception) { null }
             if (songsResp != null && (songsResp.isSuccessful || songsResp.code() in 200..399)) {
+                markServerReachable()
                 return@withContext true
             }
 
@@ -399,12 +440,15 @@ class MusicRepository(private val context: Context) {
             if (userId != null) {
                 val plResp = try { api.getPlaylists(userId) } catch (_: Exception) { null }
                 if (plResp != null && (plResp.isSuccessful || plResp.code() in 200..399)) {
+                    markServerReachable()
                     return@withContext true
                 }
             }
 
+            markServerUnreachable()
             false
         } catch (_: Exception) {
+            markServerUnreachable()
             false
         }
     }
@@ -1893,6 +1937,28 @@ class MusicRepository(private val context: Context) {
         }
         authPreferences.addOfflineAction(action)
     }
+
+    suspend fun getEditablePlaylistIdsForSong(songId: Int): Set<Int> = withContext(Dispatchers.IO) {
+        val rawIds = playlistDao.getPlaylistIdsForSong(songId)
+        if (rawIds.isEmpty()) return@withContext emptySet()
+        val editablePlaylistIds = getCachedPlaylists()
+            .filter { pl ->
+                pl.isEditable &&
+                    !pl.isFuse &&
+                    !FuseCodeCodec.isFusePlaylistName(pl.name) &&
+                    !Playlist.isDailyPlaylistId(pl.id) &&
+                    !pl.name.equals("Liked Songs", ignoreCase = true)
+            }
+            .map { it.id }
+            .toSet()
+        rawIds.intersect(editablePlaylistIds)
+    }
+
+    fun observeEditablePlaylistIdsForSong(songId: Int): Flow<Set<Int>> =
+        playlistDao.getPlaylistMembershipVersionFlow()
+            .map { getEditablePlaylistIdsForSong(songId) }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.IO)
 
     // ==========================================
     // LIKES / FAVORITES
@@ -3820,15 +3886,22 @@ class MusicRepository(private val context: Context) {
         }
     }
 
-    suspend fun registerDeviceToken(userId: Int?, token: String, deviceInfo: String?) = withContext(Dispatchers.IO) {
+    suspend fun registerDeviceToken(
+        userId: Int?,
+        token: String,
+        deviceInfo: String?,
+        clearUser: Boolean = false
+    ) = withContext(Dispatchers.IO) {
         try {
             val req = com.example.data.remote.RegisterTokenRequestDto(
-                userId = userId ?: authPreferences.getUser()?.id,
+                userId = if (clearUser) null else (userId ?: authPreferences.getUser()?.id),
                 fcmToken = token,
-                deviceInfo = deviceInfo
+                deviceInfo = deviceInfo,
+                clearUser = clearUser
             )
             api.registerDeviceToken(req)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            android.util.Log.w("MusicRepository", "registerDeviceToken failed: ${e.message}")
         }
     }
 

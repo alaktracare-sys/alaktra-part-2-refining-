@@ -530,6 +530,11 @@ class AudioController private constructor(private val context: Context) {
                     return
                 }
 
+                // Trigger a fast background /health check when a stream fails with an I/O error
+                if (error.errorCode in 2000..2008) {
+                    com.example.util.NetworkConnectionManager.probeServerAsync(force = true)
+                }
+
                 if (failedSong != null && lastTransientRetrySongId != failedSong.id) {
                     lastTransientRetrySongId = failedSong.id
                     val resumePos = exo.currentPosition.coerceAtLeast(state.currentPositionMs).coerceAtLeast(0L)
@@ -1983,9 +1988,10 @@ class AudioController private constructor(private val context: Context) {
     private fun handleTrackEnded() {
         flushCurrentListeningSession()
         persistCurrentCapsuleSession(syncToServer = false, finalizeSession = true)
-        if (_stopAtEndOfTrack.value) {
+        if (_stopAtEndOfTrack.value && _isSleepTimerActive.value) {
             _stopAtEndOfTrack.value = false
             _isSleepTimerActive.value = false
+            _isSleepTimerPaused.value = false
             _sleepTimerRemainingSeconds.value = null
             sleepTimerJob?.cancel()
             stop()
@@ -2308,17 +2314,35 @@ class AudioController private constructor(private val context: Context) {
     private val _isSleepTimerActive = MutableStateFlow(false)
     val isSleepTimerActive: StateFlow<Boolean> = _isSleepTimerActive.asStateFlow()
 
+    private val _isSleepTimerPaused = MutableStateFlow(false)
+    val isSleepTimerPaused: StateFlow<Boolean> = _isSleepTimerPaused.asStateFlow()
+
     private val _stopAtEndOfTrack = MutableStateFlow(false)
     val stopAtEndOfTrack: StateFlow<Boolean> = _stopAtEndOfTrack.asStateFlow()
 
     fun setSleepTimer(minutes: Int, endOfTrack: Boolean = false) {
+        setSleepTimerSeconds(totalSeconds = minutes * 60, endOfTrack = endOfTrack, autoStart = true)
+    }
+
+    fun setSleepTimerSeconds(
+        totalSeconds: Int,
+        endOfTrack: Boolean = false,
+        autoStart: Boolean = true
+    ) {
         sleepTimerJob?.cancel()
+        player.volume = 1.0f
         _stopAtEndOfTrack.value = endOfTrack
 
         if (endOfTrack) {
-            _isSleepTimerActive.value = true
             val remainingMs = (player.duration - player.currentPosition).coerceAtLeast(0L)
             _sleepTimerRemainingSeconds.value = (remainingMs / 1000).toInt()
+            if (!autoStart) {
+                _isSleepTimerActive.value = false
+                _isSleepTimerPaused.value = true
+                return
+            }
+            _isSleepTimerActive.value = true
+            _isSleepTimerPaused.value = false
             sleepTimerJob = scope.launch {
                 while (isActive && _stopAtEndOfTrack.value) {
                     val rem = ((player.duration - player.currentPosition).coerceAtLeast(0L) / 1000).toInt()
@@ -2332,14 +2356,23 @@ class AudioController private constructor(private val context: Context) {
             return
         }
 
-        if (minutes <= 0) {
+        val clampedSeconds = totalSeconds.coerceAtMost(24 * 3600)
+        if (clampedSeconds <= 0) {
             cancelSleepTimer()
             return
         }
 
+        _sleepTimerRemainingSeconds.value = clampedSeconds
+        if (!autoStart) {
+            _isSleepTimerActive.value = false
+            _isSleepTimerPaused.value = true
+            return
+        }
+
         _isSleepTimerActive.value = true
+        _isSleepTimerPaused.value = false
         sleepTimerJob = scope.launch {
-            var remaining = minutes * 60
+            var remaining = clampedSeconds
             while (remaining > 0 && isActive) {
                 _sleepTimerRemainingSeconds.value = remaining
                 // Gentle audio fade-out during final 4 seconds
@@ -2353,10 +2386,32 @@ class AudioController private constructor(private val context: Context) {
             if (isActive) {
                 _sleepTimerRemainingSeconds.value = null
                 _isSleepTimerActive.value = false
+                _isSleepTimerPaused.value = false
                 pause()
                 player.volume = 1.0f
             }
         }
+    }
+
+    fun pauseSleepTimer() {
+        sleepTimerJob?.cancel()
+        player.volume = 1.0f
+        _isSleepTimerActive.value = false
+        _isSleepTimerPaused.value = (_sleepTimerRemainingSeconds.value ?: 0) > 0 || _stopAtEndOfTrack.value
+    }
+
+    fun resumeOrStartSleepTimer(): Boolean {
+        if (_isSleepTimerActive.value) return true
+        if (_stopAtEndOfTrack.value) {
+            setSleepTimerSeconds(0, endOfTrack = true, autoStart = true)
+            return true
+        }
+        val rem = _sleepTimerRemainingSeconds.value ?: 0
+        if (rem > 0) {
+            setSleepTimerSeconds(rem, endOfTrack = false, autoStart = true)
+            return true
+        }
+        return false
     }
 
     fun addMinutesToSleepTimer(extraMinutes: Int) {
@@ -2365,14 +2420,15 @@ class AudioController private constructor(private val context: Context) {
             return
         }
         val currentRemaining = _sleepTimerRemainingSeconds.value ?: 0
-        val newTotalMinutes = ((currentRemaining + (extraMinutes * 60)) / 60).coerceAtLeast(1)
-        setSleepTimer(newTotalMinutes, false)
+        val newTotalSeconds = (currentRemaining + (extraMinutes * 60)).coerceIn(60, 24 * 3600)
+        setSleepTimerSeconds(newTotalSeconds, false, autoStart = true)
     }
 
     fun cancelSleepTimer() {
         sleepTimerJob?.cancel()
         _stopAtEndOfTrack.value = false
         _isSleepTimerActive.value = false
+        _isSleepTimerPaused.value = false
         _sleepTimerRemainingSeconds.value = null
         player.volume = 1.0f
     }

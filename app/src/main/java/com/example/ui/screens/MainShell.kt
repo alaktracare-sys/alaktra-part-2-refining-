@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LibraryMusic
@@ -41,7 +43,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -120,7 +124,11 @@ fun MainShell(
 
     suspend fun loadEditableUserPlaylists(): List<Playlist> {
         return repository.getPlaylists().filter { pl ->
-            pl.isEditable && !pl.isFuse && !FuseCodeCodec.isFusePlaylistName(pl.name)
+            pl.isEditable &&
+                !pl.isFuse &&
+                !FuseCodeCodec.isFusePlaylistName(pl.name) &&
+                !Playlist.isDailyPlaylistId(pl.id) &&
+                !pl.name.equals("Liked Songs", ignoreCase = true)
         }
     }
 
@@ -513,7 +521,9 @@ fun MainShell(
                                         onNavigateToPlaylist = { id, name -> openPlaylist(id, name) },
                                         onNavigateToLikedSongs = { openPlaylist(Playlist.ID_LIKED, "Liked Songs") },
                                         onNavigateToDownloadedSongs = { openPlaylist(Playlist.ID_DOWNLOADED, "Downloaded Songs") },
-                                        onViewSongArtist = { song -> openArtistForSong(song) }
+                                        onSelectArtist = { artistId, artistName ->
+                                            openArtistByHint(artistId.takeIf { it > 0 }, artistName)
+                                        }
                                     )
                                 }
 
@@ -529,7 +539,9 @@ fun MainShell(
                                             }
                                         },
                                         onOpenArtist = { id, name -> openArtistProfile(id, name) },
-                                        onViewSongArtist = { song -> openArtistForSong(song) }
+                                        onSelectArtist = { artistId, artistName ->
+                                            openArtistByHint(artistId.takeIf { it > 0 }, artistName)
+                                        }
                                     )
                                 }
 
@@ -581,7 +593,9 @@ fun MainShell(
                                                 songForPlaylistSelection = song
                                             }
                                         },
-                                        onViewSongArtist = { song -> openArtistForSong(song) }
+                                        onSelectArtist = { artistId, artistName ->
+                                            openArtistByHint(artistId.takeIf { it > 0 }, artistName)
+                                        }
                                     )
                                 }
 
@@ -620,6 +634,15 @@ fun MainShell(
                                         onBack = {
                                             currentTab = 2
                                             currentScreen = Screen.LIBRARY
+                                        },
+                                        onNavigateToPlaylistSelect = { song ->
+                                            scope.launch {
+                                                availablePlaylists = loadEditableUserPlaylists()
+                                                songForPlaylistSelection = song
+                                            }
+                                        },
+                                        onSelectArtist = { artistId, artistName ->
+                                            openArtistByHint(artistId.takeIf { it > 0 }, artistName)
                                         }
                                     )
                                 }
@@ -697,7 +720,9 @@ fun MainShell(
                                             }
                                         },
                                         onNavigateToArtistStudio = { openArtistStudio() },
-                                        onViewSongArtist = { song -> openArtistForSong(song) }
+                                        onSelectArtist = { artistId, artistName ->
+                                            openArtistByHint(artistId.takeIf { it > 0 }, artistName)
+                                        }
                                     )
                                 }
 
@@ -1068,8 +1093,43 @@ fun MainShell(
             )
         }
 
-        // Add to Playlist Selection Modal Bottom Sheet
+        // Add to Playlist Checklist Modal Bottom Sheet (+ / ✓ live toggle)
         songForPlaylistSelection?.let { song ->
+            val dbMembershipIds by repository
+                .observeEditablePlaylistIdsForSong(song.id)
+                .collectAsStateWithLifecycle(initialValue = emptySet())
+            var addedPlaylistIds by remember(song.id) { mutableStateOf<Set<Int>>(emptySet()) }
+
+            LaunchedEffect(song.id) {
+                addedPlaylistIds = repository.getEditablePlaylistIdsForSong(song.id)
+            }
+            LaunchedEffect(dbMembershipIds) {
+                if (dbMembershipIds != addedPlaylistIds) {
+                    addedPlaylistIds = dbMembershipIds
+                }
+            }
+
+            fun togglePlaylistMembership(pl: Playlist) {
+                val currentlyAdded = addedPlaylistIds.contains(pl.id)
+                if (currentlyAdded) {
+                    addedPlaylistIds = addedPlaylistIds - pl.id
+                    availablePlaylists = availablePlaylists.map { item ->
+                        if (item.id == pl.id) item.copy(songCount = (item.songCount - 1).coerceAtLeast(0)) else item
+                    }
+                    scope.launch {
+                        repository.removeSongFromPlaylist(pl.id, song.id)
+                    }
+                } else {
+                    addedPlaylistIds = addedPlaylistIds + pl.id
+                    availablePlaylists = availablePlaylists.map { item ->
+                        if (item.id == pl.id) item.copy(songCount = item.songCount + 1) else item
+                    }
+                    scope.launch {
+                        repository.addSongToPlaylist(pl.id, song.id)
+                    }
+                }
+            }
+
             ModalBottomSheet(
                 onDismissRequest = { songForPlaylistSelection = null },
                 containerColor = AlaktraCard,
@@ -1094,44 +1154,83 @@ fun MainShell(
                             modifier = Modifier.padding(bottom = 14.dp)
                         )
 
-                        LazyColumn(
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp)
-                        ) {
-                            items(
-                                items = availablePlaylists,
-                                key = { it.id },
-                                contentType = { "playlist_picker_row" }
-                            ) { pl ->
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            scope.launch {
-                                                repository.addSongToPlaylist(pl.id, song.id)
-                                                songForPlaylistSelection = null
+                        if (availablePlaylists.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 28.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "No custom playlists yet",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = AlaktraTextSecondary
+                                )
+                            }
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp)
+                            ) {
+                                items(
+                                    items = availablePlaylists,
+                                    key = { it.id },
+                                    contentType = { "playlist_picker_row" }
+                                ) { pl ->
+                                    val isAdded = addedPlaylistIds.contains(pl.id)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 56.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .clickable { togglePlaylistMembership(pl) }
+                                            .padding(horizontal = 6.dp, vertical = 8.dp)
+                                            .testTag("playlist_row_${pl.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.QueueMusic,
+                                            contentDescription = null,
+                                            tint = AlaktraMint,
+                                            modifier = Modifier.size(28.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(14.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = pl.name,
+                                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                                color = AlaktraTextPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${pl.songCount} tracks",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = AlaktraTextSecondary
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Surface(
+                                            onClick = { togglePlaylistMembership(pl) },
+                                            shape = CircleShape,
+                                            color = if (isAdded) AlaktraMint.copy(alpha = 0.16f) else AlaktraCardElevated,
+                                            border = BorderStroke(
+                                                1.dp,
+                                                if (isAdded) AlaktraMint else AlaktraBorder
+                                            ),
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .padding(4.dp)
+                                                .testTag("playlist_toggle_${pl.id}")
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = if (isAdded) Icons.Default.Check else Icons.Default.Add,
+                                                    contentDescription = if (isAdded) "Remove from ${pl.name}" else "Add to ${pl.name}",
+                                                    tint = if (isAdded) AlaktraMint else AlaktraTextPrimary,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
                                             }
                                         }
-                                        .padding(vertical = 12.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.QueueMusic,
-                                        contentDescription = null,
-                                        tint = AlaktraMint,
-                                        modifier = Modifier.size(28.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(16.dp))
-                                    Column {
-                                        Text(
-                                            text = pl.name,
-                                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                                            color = AlaktraTextPrimary
-                                        )
-                                        Text(
-                                            text = "${pl.songCount} tracks",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = AlaktraTextSecondary
-                                        )
                                     }
                                 }
                             }

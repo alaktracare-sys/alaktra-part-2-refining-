@@ -116,7 +116,7 @@ fun SearchScreen(
     },
     onNavigateToPlaylistSelect: (Song) -> Unit,
     onOpenArtist: (Int, String) -> Unit = { _, _ -> },
-    onViewSongArtist: (Song) -> Unit = {}
+    onSelectArtist: (Int, String) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -699,20 +699,26 @@ fun SearchScreen(
 
     selectedSongForMenu?.let { song ->
         val isDownloaded = song.isDownloaded || (downloadProgress[song.id] == null && song.localPath != null)
+        val editablePlaylistIds by repository.observeEditablePlaylistIdsForSong(song.id)
+            .collectAsState(initial = emptySet())
         SongMenuBottomSheet(
             song = song,
             isDownloaded = isDownloaded,
+            isAddedToPlaylist = editablePlaylistIds.isNotEmpty(),
             onDismiss = { selectedSongForMenu = null },
-            onPlayNext = {
-                audioController.playNext(song)
-                selectedSongForMenu = null
-            },
             onAddToQueue = {
                 audioController.addToQueue(song)
                 selectedSongForMenu = null
             },
             onAddToPlaylist = { onNavigateToPlaylistSelect(song) },
-            onViewArtist = { onViewSongArtist(song) },
+            onSelectArtist = { artistId, artistName ->
+                onSelectArtist(artistId, artistName)
+            },
+            resolveArtistAvatar = { id, name ->
+                repository.peekCachedArtists()
+                    .firstOrNull { (id > 0 && it.id == id) || it.name.equals(name, ignoreCase = true) }
+                    ?.avatarUrl.orEmpty()
+            },
             onToggleDownload = {
                 scope.launch {
                     if (isDownloaded) {

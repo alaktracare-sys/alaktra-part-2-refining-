@@ -69,6 +69,7 @@ def load_env(path: str | None = None) -> None:
 load_env()
 
 import database  # noqa: E402  (standard library only)
+import fcm_push  # noqa: E402
 from database import DB_PATH, MUSIC_DIR, COVER_DIR, PIN_DIR, ARTIST_DIR, AVATAR_DIR  # noqa: E402
 
 DEFAULT_PASSWORD = "admin123"
@@ -1538,6 +1539,16 @@ def list_notifications(ctx: Ctx) -> list:
         return [dict(r) for r in rows]
 
 
+def get_notifications_status(ctx: Ctx) -> dict:
+    status = fcm_push.get_fcm_status()
+    with closing(db()) as c:
+        rows = c.execute("SELECT fcm_token FROM user_device_tokens").fetchall()
+    real_count = sum(1 for r in rows if fcm_push.is_valid_fcm_token(r["fcm_token"]))
+    status["real_token_count"] = real_count
+    status["total_token_count"] = len(rows)
+    return status
+
+
 def api_send_notification(ctx: Ctx) -> dict:
     body = ctx.body or {}
     title = (body.get("title") or "").strip()
@@ -1579,16 +1590,12 @@ def api_send_notification(ctx: Ctx) -> dict:
             cur.execute(f"SELECT COUNT(*) AS c FROM user_device_tokens WHERE user_id IN ({placeholders})", target_user_ids_list)
             row = cur.fetchone()
             token_count = row["c"] if row else 0
-            if token_count == 0:
-                sent_count = len(target_user_ids_list)
-            else:
-                sent_count = token_count
+            sent_count = token_count if token_count > 0 else len(target_user_ids_list)
         else:
             recipient_type = "all"
             cur.execute("SELECT COUNT(*) AS c FROM user_device_tokens")
             row = cur.fetchone()
-            token_count = row["c"] if row else 0
-            sent_count = token_count
+            sent_count = row["c"] if row else 0
 
         cur.execute(
             """INSERT INTO sent_notifications
@@ -1596,16 +1603,49 @@ def api_send_notification(ctx: Ctx) -> dict:
                VALUES (?, ?, ?, ?, ?, ?)""",
             (title, message, recipient_type, target_user_ids_str, target_usernames_str, sent_count)
         )
+        notif_id = int(cur.lastrowid)
         c.commit()
-        desc = f"Targeted: '{title}' to user(s): {target_usernames_str}" if recipient_type == "selected" else f"Broadcast: '{title}' to {sent_count} device(s)"
-        add_log("admin", f"Push notification sent ({desc})", "info")
+
+        fcm_res = fcm_push.send_fcm_push(
+            c,
+            title=title,
+            message=message,
+            recipient_type=recipient_type,
+            target_user_ids=target_user_ids_list,
+            notification_id=notif_id,
+        )
+        if fcm_res["fcm_enabled"] and fcm_res["fcm_sent"] > 0:
+            sent_count = fcm_res["fcm_sent"]
+            cur.execute("UPDATE sent_notifications SET sent_count = ? WHERE id = ?", (sent_count, notif_id))
+            c.commit()
+
+        desc = (
+            f"Targeted: '{title}' to user(s): {target_usernames_str}"
+            if recipient_type == "selected"
+            else f"Broadcast: '{title}'"
+        )
+        if fcm_res["fcm_enabled"]:
+            add_log(
+                "admin",
+                f"Push notification sent ({desc}) -> FCM delivered: {fcm_res['fcm_sent']}, failed: {fcm_res['fcm_failed']}",
+                "info",
+            )
+        else:
+            add_log(
+                "admin",
+                f"Notification saved to DB only ({desc}) — FCM inactive: {fcm_res['fcm_error']}",
+                "warn",
+            )
+
         return {
             "status": "success",
+            "id": notif_id,
             "sent_count": sent_count,
             "recipient_type": recipient_type,
             "target_usernames": target_usernames_str,
             "title": title,
-            "message": message
+            "message": message,
+            **fcm_res,
         }
 
 
@@ -1630,6 +1670,7 @@ ROUTES = {
     ("GET", "/blends"): (list_blends, True),
     ("GET", "/requests"): (list_song_requests, True),
     ("GET", "/notifications"): (list_notifications, True),
+    ("GET", "/notifications/status"): (get_notifications_status, True),
     ("POST", "/notifications/send"): (api_send_notification, True),
     ("GET", "/logs"): (api_logs, True),
     ("POST", "/songs/upload"): (song_upload, True),
