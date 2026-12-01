@@ -100,8 +100,7 @@ fun QueuePanel(
     ) {
         val start = playbackState.contextIndex + 1
         if (start in 0 until playbackState.contextOrder.size) {
-            val end = minOf(start + 30, playbackState.contextOrder.size)
-            playbackState.contextOrder.subList(start, end)
+            playbackState.contextOrder.subList(start, playbackState.contextOrder.size)
         } else {
             emptyList()
         }

@@ -418,4 +418,140 @@ class LayeredQueueTest {
         assertNotNull("Candidate selection must return a song even when all tracks are in recent history", selected)
         assertTrue(candidates.any { it.id == selected.id })
     }
+
+    @Test
+    fun testSmartShuffleSpacesSameArtistWithin5To15Songs() {
+        val tracks = (1..36).map { idx ->
+            val artistIdx = ((idx - 1) % 18) + 1
+            createDummySong(idx, "Song $idx", "Artist $artistIdx")
+        }
+
+        val shuffled = ShuffleUtils.artistSpreadShuffle(tracks, kotlin.random.Random(42))
+        assertEquals(36, shuffled.size)
+        assertEquals(tracks.map { it.id }.toSet(), shuffled.map { it.id }.toSet())
+
+        val lastSeenIndex = mutableMapOf<String, Int>()
+        var minGap = Int.MAX_VALUE
+        shuffled.forEachIndexed { idx, song ->
+            val artist = song.artist.trim().lowercase()
+            val prevIdx = lastSeenIndex[artist]
+            if (prevIdx != null) {
+                minGap = minOf(minGap, idx - prevIdx)
+            }
+            lastSeenIndex[artist] = idx
+        }
+        assertTrue("Expected same-artist gap >= 15 with 18 artists, got $minGap", minGap >= 15)
+    }
+
+    @Test
+    fun testSmartShuffleAvoidsTailClumpingForFrequentArtist() {
+        val tracks = buildList {
+            // 5 songs by FrequentArtist + 25 songs by unique artists
+            for (i in 1..5) add(createDummySong(i, "Freq $i", "FrequentArtist"))
+            for (i in 6..30) add(createDummySong(i, "Other $i", "UniqueArtist $i"))
+        }
+
+        val shuffled = ShuffleUtils.artistSpreadShuffle(tracks, kotlin.random.Random(7))
+        assertEquals(30, shuffled.size)
+
+        val freqIndices = shuffled.mapIndexedNotNull { idx, song ->
+            if (song.artist == "FrequentArtist") idx else null
+        }
+        assertEquals(5, freqIndices.size)
+        for (i in 1 until freqIndices.size) {
+            val gap = freqIndices[i] - freqIndices[i - 1]
+            assertTrue("FrequentArtist songs must be spaced at least 5 apart, got gap=$gap", gap >= 5)
+        }
+    }
+
+    @Test
+    fun testRepeatContextShuffleCompletesFullCycleBeforeRepeatingTracks() {
+        val tracks = (1..45).map { idx ->
+            createDummySong(idx, "Track $idx", "Artist ${(idx % 20) + 1}")
+        }
+        val cycle1 = ShuffleUtils.artistSpreadShuffle(tracks, kotlin.random.Random(11))
+        val ctx = PlaybackContext(
+            uri = "alaktra:playlist:45",
+            type = ContextType.PLAYLIST,
+            name = "Big Playlist",
+            trackIds = tracks.map { it.id },
+            tracks = tracks
+        )
+        val state = PlaybackState(
+            context = ctx,
+            contextOrder = cycle1,
+            contextIndex = 30, // 14 tracks left (< 30) -> triggers next cycle append
+            currentSong = cycle1[30],
+            repeat = RepeatMode.CONTEXT,
+            shuffle = true
+        )
+
+        val buffered = AudioController.ensureContextBufferStatic(state)
+        assertEquals(90, buffered.contextOrder.size)
+
+        val firstCycleIds = buffered.contextOrder.subList(0, 45).map { it.id }.toSet()
+        val secondCycleIds = buffered.contextOrder.subList(45, 90).map { it.id }.toSet()
+        assertEquals("Cycle 1 must contain all 45 unique tracks without repeats", 45, firstCycleIds.size)
+        assertEquals("Cycle 2 must contain all 45 unique tracks without repeats", 45, secondCycleIds.size)
+        assertNotEquals(
+            "Cycle boundary must not repeat the exact same song back-to-back",
+            buffered.contextOrder[44].id,
+            buffered.contextOrder[45].id
+        )
+    }
+
+    @Test
+    fun testAutoplayPullsRelatedTracksStrictlyOutsidePlaylist() {
+        val playlistTracks = (1..5).map { idx ->
+            createDummySong(idx, "Playlist Song $idx", if (idx <= 2) "SeedArtist" else "PlaylistArtist $idx")
+        }
+        val relatedOutside = listOf(
+            createDummySong(101, "Related 1", "SeedArtist"),
+            createDummySong(102, "Related 2", "PlaylistArtist 3")
+        )
+        val discoveryOutside = (201..220).map { idx ->
+            createDummySong(idx, "Discovery $idx", "OutsideArtist $idx")
+        }
+        val catalog = playlistTracks + relatedOutside + discoveryOutside
+
+        val ctx = PlaybackContext(
+            uri = "alaktra:playlist:5",
+            type = ContextType.PLAYLIST,
+            name = "My Mix",
+            trackIds = playlistTracks.map { it.id },
+            tracks = playlistTracks
+        )
+
+        val autoplay = AudioController.buildAutoplayBatch(
+            catalogSongs = catalog,
+            context = ctx,
+            history = emptyList(),
+            recentPlayedSongIds = emptyList(),
+            currentSong = playlistTracks[0], // SeedArtist
+            isOnline = true
+        )
+
+        assertTrue("Autoplay must return external tracks", autoplay.isNotEmpty())
+        val playlistIds = playlistTracks.map { it.id }.toSet()
+        assertTrue(
+            "Autoplay must NEVER contain tracks from the finished playlist",
+            autoplay.none { it.id in playlistIds }
+        )
+        assertEquals(
+            "Current song's artist should be prioritized first in Autoplay",
+            101,
+            autoplay.first().id
+        )
+
+        // If every song in the catalog is inside the playlist, Autoplay returns empty (never replays playlist)
+        val noExternalAutoplay = AudioController.buildAutoplayBatch(
+            catalogSongs = playlistTracks,
+            context = ctx,
+            history = emptyList(),
+            recentPlayedSongIds = emptyList(),
+            currentSong = playlistTracks[0],
+            isOnline = true
+        )
+        assertTrue("Autoplay must stay empty when no tracks exist outside the playlist", noExternalAutoplay.isEmpty())
+    }
 }

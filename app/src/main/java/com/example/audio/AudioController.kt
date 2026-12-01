@@ -914,12 +914,39 @@ class AudioController private constructor(private val context: Context) {
         val activeOrder = if (shouldShuffle) {
             val startSong = songs[validIndex]
             val otherSongs = songs.filterIndexed { i, _ -> i != validIndex }
-            val shuffledOthers = ShuffleUtils.artistSpreadShuffle(otherSongs)
+            val shuffledOthers = ShuffleUtils.artistSpreadShuffle(
+                tracks = otherSongs,
+                avoidTailHistory = listOf(startSong),
+                avoidLeadingSongId = startSong.id
+            )
             listOf(startSong) + shuffledOthers
         } else {
             songs
         }
         val activeIndex = if (shouldShuffle) 0 else validIndex
+
+        val initialAutoplay = if (_playbackState.value.repeat == RepeatMode.OFF) {
+            val cachedCatalog = try {
+                MusicRepository.getInstance(this.context).peekCachedSongs()
+            } catch (_: Exception) {
+                emptyList()
+            }
+            if (cachedCatalog.isNotEmpty()) {
+                buildAutoplayBatch(
+                    catalogSongs = cachedCatalog,
+                    context = context,
+                    history = _playbackState.value.history,
+                    recentPlayedSongIds = _playbackState.value.recentPlayedSongIds,
+                    currentSong = activeOrder.getOrNull(activeIndex),
+                    isOnline = isOnline,
+                    isSongPlayableOfflineFn = ::isSongPlayableOffline
+                )
+            } else {
+                emptyList()
+            }
+        } else {
+            emptyList()
+        }
 
         // Starting a new context must NOT clear userQueue — queued tracks survive a context change (Spotify behavior)
         var updatedState = _playbackState.value.copy(
@@ -927,7 +954,7 @@ class AudioController private constructor(private val context: Context) {
             contextOrder = activeOrder,
             contextIndex = activeIndex,
             shuffle = shouldShuffle,
-            autoplayTracks = emptyList()
+            autoplayTracks = initialAutoplay
         )
         updatedState = ensureContextBuffer(updatedState)
         _playbackState.value = updatedState
@@ -1494,14 +1521,11 @@ class AudioController private constructor(private val context: Context) {
             }
             val naturalTracks = state.context?.tracks ?: state.contextOrder
             val newOrder = if (state.shuffle) {
-                val shuffled = ShuffleUtils.artistSpreadShuffle(naturalTracks)
-                val eligibleIndex = shuffled.indexOfFirst { it.id !in state.recentPlayedSongIds }
-                if (eligibleIndex > 0) {
-                    val eligibleTrack = shuffled[eligibleIndex]
-                    listOf(eligibleTrack) + shuffled.filterIndexed { i, _ -> i != eligibleIndex }
-                } else {
-                    shuffled
-                }
+                ShuffleUtils.artistSpreadShuffle(
+                    tracks = naturalTracks,
+                    avoidTailHistory = state.contextOrder.takeLast(15),
+                    avoidLeadingSongId = outgoingTrack?.id
+                )
             } else {
                 naturalTracks
             }
@@ -1514,26 +1538,74 @@ class AudioController private constructor(private val context: Context) {
             _playbackState.value = updatedState
             playSongAtIndex(updatedState.contextIndex)
             return
-        } else {
-            // While repeat !== 'off', autoplay never triggers
-            if (state.repeat == RepeatMode.OFF) {
-                if (state.autoplayTracks.isNotEmpty()) {
-                    val nextAutoplay = state.autoplayTracks.first()
-                    val remainingAutoplay = state.autoplayTracks.drop(1)
-                    _playbackState.value = state.copy(autoplayTracks = remainingAutoplay)
-                    playSongDirectly(nextAutoplay, pushToHistory = false)
-                    return
+        } else if (state.repeat == RepeatMode.OFF) {
+            if (state.autoplayTracks.isNotEmpty()) {
+                val nextAutoplay = state.autoplayTracks.first()
+                val remainingAutoplay = state.autoplayTracks.drop(1)
+                _playbackState.value = state.copy(autoplayTracks = remainingAutoplay)
+                playSongDirectly(nextAutoplay, pushToHistory = false)
+                return
+            } else {
+                val repo = MusicRepository.getInstance(context)
+                val cachedCatalog = repo.peekCachedSongs()
+                val quickBatch = if (cachedCatalog.isNotEmpty()) {
+                    buildAutoplayBatch(
+                        catalogSongs = cachedCatalog,
+                        context = state.context,
+                        history = state.history,
+                        recentPlayedSongIds = state.recentPlayedSongIds,
+                        currentSong = state.currentSong,
+                        isOnline = isOnline,
+                        isSongPlayableOfflineFn = ::isSongPlayableOffline
+                    )
                 } else {
-                    val candidateTracks = state.context?.tracks ?: emptyList()
-                    if (candidateTracks.isNotEmpty()) {
-                        val generated = candidateTracks.shuffled().take(5)
-                        val first = generated.first()
-                        val remaining = generated.drop(1)
-                        _playbackState.value = state.copy(autoplayTracks = remaining)
-                        playSongDirectly(first, pushToHistory = false)
-                        return
+                    emptyList()
+                }
+                if (quickBatch.isNotEmpty()) {
+                    val first = quickBatch.first()
+                    val remaining = quickBatch.drop(1)
+                    _playbackState.value = state.copy(autoplayTracks = remaining)
+                    playSongDirectly(first, pushToHistory = false)
+                    return
+                }
+
+                // Fallback: load full cached/remote catalog on IO to source related songs outside the playlist
+                val expectedUri = state.context?.uri
+                val expectedSongId = state.currentSong?.id
+                scope.launch(Dispatchers.IO) {
+                    val fullCatalog = try {
+                        repo.getCachedSongs().ifEmpty {
+                            if (NetworkMonitor.isOnline(context)) repo.getSongs(forceRefresh = false) else emptyList()
+                        }
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                    withContext(Dispatchers.Main) {
+                        val latest = _playbackState.value
+                        if (latest.repeat != RepeatMode.OFF ||
+                            latest.context?.uri != expectedUri ||
+                            latest.currentSong?.id != expectedSongId
+                        ) {
+                            return@withContext
+                        }
+                        val batch = buildAutoplayBatch(
+                            catalogSongs = fullCatalog,
+                            context = latest.context,
+                            history = latest.history,
+                            recentPlayedSongIds = latest.recentPlayedSongIds,
+                            currentSong = latest.currentSong,
+                            isOnline = NetworkMonitor.isOnline(context),
+                            isSongPlayableOfflineFn = ::isSongPlayableOffline
+                        )
+                        if (batch.isNotEmpty()) {
+                            _playbackState.value = latest.copy(autoplayTracks = batch.drop(1))
+                            playSongDirectly(batch.first(), pushToHistory = false)
+                        } else {
+                            stop()
+                        }
                     }
                 }
+                return
             }
         }
 
@@ -1787,7 +1859,11 @@ class AudioController private constructor(private val context: Context) {
         var newState = if (newShuffle) {
             if (currentSong != null && naturalTracks.isNotEmpty()) {
                 val otherSongs = naturalTracks.filter { it.id != currentSong.id }
-                val shuffledOthers = ShuffleUtils.artistSpreadShuffle(otherSongs)
+                val shuffledOthers = ShuffleUtils.artistSpreadShuffle(
+                    tracks = otherSongs,
+                    avoidTailHistory = listOf(currentSong),
+                    avoidLeadingSongId = currentSong.id
+                )
                 val newOrder = listOf(currentSong) + shuffledOthers
                 state.copy(
                     shuffle = true,
@@ -1837,7 +1913,7 @@ class AudioController private constructor(private val context: Context) {
     fun setRepeatMode(mode: RepeatMode) {
         var state = _playbackState.value.copy(repeat = mode)
         if (mode == RepeatMode.CONTEXT) {
-            state = ensureContextBuffer(state)
+            state = ensureContextBuffer(state.copy(autoplayTracks = emptyList()))
         } else if (mode == RepeatMode.OFF) {
             val naturalTracks = state.context?.tracks ?: emptyList()
             if (naturalTracks.isNotEmpty()) {
@@ -1848,6 +1924,27 @@ class AudioController private constructor(private val context: Context) {
                     state = state.copy(contextOrder = state.contextOrder.take(maxLimit))
                 }
             }
+            if (state.autoplayTracks.isEmpty()) {
+                val cachedCatalog = try {
+                    MusicRepository.getInstance(context).peekCachedSongs()
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                if (cachedCatalog.isNotEmpty()) {
+                    val batch = buildAutoplayBatch(
+                        catalogSongs = cachedCatalog,
+                        context = state.context,
+                        history = state.history,
+                        recentPlayedSongIds = state.recentPlayedSongIds,
+                        currentSong = state.currentSong,
+                        isOnline = NetworkMonitor.isOnline(context),
+                        isSongPlayableOfflineFn = ::isSongPlayableOffline
+                    )
+                    state = state.copy(autoplayTracks = batch)
+                }
+            }
+        } else {
+            state = state.copy(autoplayTracks = emptyList())
         }
         _playbackState.value = state
         persistCurrentState()
@@ -2530,6 +2627,98 @@ class AudioController private constructor(private val context: Context) {
             }
         }
 
+        /**
+         * Builds a Spotify-style Autoplay batch strictly from tracks outside the finished
+         * playlist/context, prioritizing artists related to the current track and playlist,
+         * and spacing artists using [ShuffleUtils.artistSpreadShuffle].
+         */
+        fun buildAutoplayBatch(
+            catalogSongs: List<Song>,
+            context: PlaybackContext?,
+            history: List<Song>,
+            recentPlayedSongIds: List<Int>,
+            currentSong: Song?,
+            isOnline: Boolean,
+            isSongPlayableOfflineFn: (Song) -> Boolean = { false },
+            limit: Int = 15
+        ): List<Song> {
+            if (catalogSongs.isEmpty()) return emptyList()
+
+            val excludedIds = HashSet<Int>().apply {
+                context?.trackIds?.let { addAll(it) }
+                context?.tracks?.forEach { add(it.id) }
+                history.forEach { add(it.id) }
+                addAll(recentPlayedSongIds)
+                currentSong?.id?.let { add(it) }
+            }
+
+            val candidates = catalogSongs
+                .asSequence()
+                .distinctBy { it.id }
+                .filter { it.id !in excludedIds }
+                .filter { isOnline || isSongPlayableOfflineFn(it) }
+                .toList()
+
+            if (candidates.isEmpty()) return emptyList()
+
+            val seedSongs = buildList {
+                if (currentSong != null) add(currentSong)
+                context?.tracks?.let { addAll(it) }
+                addAll(history.takeLast(5))
+            }
+            val seedArtistKeys = HashSet<String>()
+            seedSongs.forEach { seed ->
+                seedArtistKeys.addAll(ShuffleUtils.extractArtistKeys(seed))
+            }
+            val currentArtistKeys = currentSong?.let { ShuffleUtils.extractArtistKeys(it) }.orEmpty()
+
+            val exactCurrentArtistMatches = ArrayList<Song>()
+            val contextArtistMatches = ArrayList<Song>()
+            val discoveryTracks = ArrayList<Song>()
+
+            candidates.forEach { song ->
+                val keys = ShuffleUtils.extractArtistKeys(song)
+                when {
+                    currentArtistKeys.isNotEmpty() && keys.any { it in currentArtistKeys } -> {
+                        exactCurrentArtistMatches.add(song)
+                    }
+                    seedArtistKeys.isNotEmpty() && keys.any { it in seedArtistKeys } -> {
+                        contextArtistMatches.add(song)
+                    }
+                    else -> {
+                        discoveryTracks.add(song)
+                    }
+                }
+            }
+
+            val seedTail = listOfNotNull(currentSong)
+            val shuffledCurrentArtist = ShuffleUtils.artistSpreadShuffle(
+                tracks = exactCurrentArtistMatches,
+                avoidTailHistory = seedTail,
+                avoidLeadingSongId = currentSong?.id
+            )
+            val shuffledContextArtist = ShuffleUtils.artistSpreadShuffle(
+                tracks = contextArtistMatches,
+                avoidTailHistory = (seedTail + shuffledCurrentArtist).takeLast(15),
+                avoidLeadingSongId = shuffledCurrentArtist.lastOrNull()?.id ?: currentSong?.id
+            )
+            val relatedSoFar = shuffledCurrentArtist + shuffledContextArtist
+            val shuffledDiscovery = ShuffleUtils.artistSpreadShuffle(
+                tracks = discoveryTracks,
+                avoidTailHistory = (seedTail + relatedSoFar).takeLast(15),
+                avoidLeadingSongId = relatedSoFar.lastOrNull()?.id ?: currentSong?.id
+            )
+
+            return (relatedSoFar + shuffledDiscovery).take(limit)
+        }
+
+        /**
+         * Maintains upcoming buffer for Repeat Context:
+         * - In Shuffle mode, appends complete full-playlist cycles via [ShuffleUtils.artistSpreadShuffle]
+         *   so every track in the playlist plays once before any track repeats in the next cycle,
+         *   while respecting artist cooldown across cycle boundaries.
+         * - In sequential mode, appends the full playlist order per cycle.
+         */
         fun ensureContextBufferStatic(state: PlaybackState): PlaybackState {
             val contextTracks = state.context?.tracks ?: state.contextOrder
             if (contextTracks.isEmpty()) return state
@@ -2555,24 +2744,25 @@ class AudioController private constructor(private val context: Context) {
             var upcoming = (order.size - 1) - cIndex
 
             while (upcoming < targetUpcoming) {
-                if (state.shuffle) {
-                    val lastId = order.lastOrNull()?.id
-                    val candidates = if (contextTracks.size > 1 && lastId != null) {
-                        val filtered = contextTracks.filter { it.id != lastId }
-                        if (filtered.isNotEmpty()) filtered else contextTracks
-                    } else {
-                        contextTracks
-                    }
-                    val selectedSong = selectShuffleCandidate(candidates, state.recentPlayedSongIds)
-                    order.add(selectedSong)
+                if (contextTracks.size == 1) {
+                    order.add(contextTracks.first())
                     upcoming += 1
+                } else if (state.shuffle) {
+                    val nextCycle = ShuffleUtils.artistSpreadShuffle(
+                        tracks = contextTracks,
+                        avoidTailHistory = order.takeLast(15),
+                        avoidLeadingSongId = order.lastOrNull()?.id
+                    )
+                    order.addAll(nextCycle)
+                    upcoming += nextCycle.size
                 } else {
                     order.addAll(contextTracks)
                     upcoming += contextTracks.size
                 }
             }
 
-            if (cIndex > 40) {
+            val trimThreshold = maxOf(40, contextTracks.size + 10)
+            if (cIndex > trimThreshold) {
                 val trimCount = cIndex - 10
                 order = order.drop(trimCount).toMutableList()
                 cIndex = 10
