@@ -195,7 +195,10 @@ object FuseCodeCodec {
     }
 
     fun isFusePlaylistName(name: String): Boolean {
-        return !isPendingMarker(name) && Regex(""".+\s+fuse\s+.+""", RegexOption.IGNORE_CASE).matches(name.trim())
+        val trimmed = name.trim()
+        if (isPendingMarker(trimmed)) return false
+        if (Regex(""".+\s+\(\d+\)$""").matches(trimmed)) return false
+        return Regex(""".+\s+fuse\s+.+""", RegexOption.IGNORE_CASE).matches(trimmed)
     }
 
     fun parseFuseNamesFromTitle(playlistName: String): Pair<String, String> {

@@ -89,6 +89,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        AppNotificationManager.getInstance(this).handleNotificationIntent(intent)
         extractFuseCodeFromIntent(intent)?.let { code ->
             pendingFuseCodeState = code
         }
@@ -111,6 +112,7 @@ class MainActivity : ComponentActivity() {
         val initialLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         updateSystemBarsForOrientation(initialLandscape)
 
+        AppNotificationManager.getInstance(this).handleNotificationIntent(intent)
         extractFuseCodeFromIntent(intent)?.let { code ->
             pendingFuseCodeState = code
         }
@@ -127,7 +129,7 @@ class MainActivity : ComponentActivity() {
             }
 
             val notifManager = remember {
-                AppNotificationManager(this@MainActivity)
+                AppNotificationManager.getInstance(this@MainActivity)
             }
 
             AlaktraTheme {
@@ -154,7 +156,7 @@ class MainActivity : ComponentActivity() {
                         val uid = repository.authPreferences.getUser()?.id
                         notifManager.registerDeviceTokenWithServer(uid)
                         if (currentDestination == AuthDestination.MAIN) {
-                            notifManager.checkForNewNotifications(uid)
+                            notifManager.refreshRealtimeStream(uid)
                         }
                     } else if (!notifManager.hasDismissedPermissionDialog()) {
                         showEnableNotificationsDialog = true
@@ -176,23 +178,32 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Refresh notification permission state when returning from Android System Settings
+                // Refresh notification permission state and live stream across lifecycle transitions
                 val lifecycleOwner = LocalLifecycleOwner.current
                 DisposableEffect(lifecycleOwner, currentDestination) {
                     val observer = LifecycleEventObserver { _, event ->
-                        if (event == Lifecycle.Event.ON_RESUME) {
-                            val enabledNow = notifManager.areNotificationsEnabled()
-                            notificationsEnabled = enabledNow
-                            if (enabledNow) {
-                                showEnableNotificationsDialog = false
+                        when (event) {
+                            Lifecycle.Event.ON_START -> {
                                 val uid = repository.authPreferences.getUser()?.id
-                                if (currentDestination == AuthDestination.MAIN) {
-                                    notifManager.registerDeviceTokenWithServer(uid)
-                                    notifManager.checkForNewNotifications(uid)
-                                } else if (currentDestination == AuthDestination.WELCOME) {
-                                    notifManager.registerDeviceTokenWithServer(userId = null)
+                                notifManager.setUiForeground(true, if (currentDestination == AuthDestination.MAIN) uid else null)
+                            }
+                            Lifecycle.Event.ON_RESUME -> {
+                                val enabledNow = notifManager.areNotificationsEnabled()
+                                notificationsEnabled = enabledNow
+                                if (enabledNow) {
+                                    showEnableNotificationsDialog = false
+                                    val uid = repository.authPreferences.getUser()?.id
+                                    if (currentDestination == AuthDestination.MAIN) {
+                                        notifManager.registerDeviceTokenWithServer(uid)
+                                    } else if (currentDestination == AuthDestination.WELCOME) {
+                                        notifManager.registerDeviceTokenWithServer(userId = null)
+                                    }
                                 }
                             }
+                            Lifecycle.Event.ON_STOP -> {
+                                notifManager.setUiForeground(false, null)
+                            }
+                            else -> Unit
                         }
                     }
                     lifecycleOwner.lifecycle.addObserver(observer)
@@ -204,8 +215,9 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(currentDestination) {
                     if (currentDestination == AuthDestination.MAIN) {
                         val currentUserId = repository.authPreferences.getUser()?.id
+                        notifManager.setUiForeground(true, currentUserId)
                         notifManager.registerDeviceTokenWithServer(currentUserId)
-                        notifManager.checkForNewNotifications(currentUserId)
+                        notifManager.refreshRealtimeStream(currentUserId)
 
                         if (!notifManager.areNotificationsEnabled() && !notifManager.hasDismissedPermissionDialog()) {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&

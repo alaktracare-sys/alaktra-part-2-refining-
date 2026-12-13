@@ -40,9 +40,11 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
@@ -63,6 +65,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -87,9 +90,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.audio.AudioCache
 import com.example.audio.AudioController
+import com.example.data.notifications.AppNotificationManager
 import com.example.data.preferences.AuthPreferences
 import com.example.data.repository.MusicRepository
 import com.example.model.User
@@ -138,6 +145,21 @@ fun ProfileScreen(
     var showDeleteAccountConfirm by remember { mutableStateOf(false) }
     var showServerConfigDialog by remember { mutableStateOf(false) }
     var showCacheCapDialog by remember { mutableStateOf(false) }
+    var showBackgroundDeliveryDialog by remember { mutableStateOf(false) }
+
+    val notifManager = remember { AppNotificationManager.getInstance(context) }
+    var notificationsEnabled by remember { mutableStateOf(notifManager.areNotificationsEnabled()) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                notificationsEnabled = notifManager.areNotificationsEnabled()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     // Avatar Upload State (shared with Unified Edit Profile Popup)
     var isUpdatingAvatar by remember { mutableStateOf(false) }
@@ -253,7 +275,15 @@ fun ProfileScreen(
                 }
             )
 
-            // Card 4: Minimal Storage Card (Cap | Storage | Clear + Progress Bar)
+            // Card 4: Push Notifications & Background Delivery Card
+            PushNotificationsCard(
+                notificationsEnabled = notificationsEnabled,
+                showBackgroundHint = notifManager.needsBackgroundWhitelistHint(),
+                onOpenNotificationSettings = { notifManager.openNotificationSettings(context) },
+                onOpenBackgroundHelp = { showBackgroundDeliveryDialog = true }
+            )
+
+            // Card 5: Minimal Storage Card (Cap | Storage | Clear + Progress Bar)
             StorageSummaryCard(
                 audioCacheBytes = audioCacheBytes,
                 cacheCapMb = cacheCapMb,
@@ -470,6 +500,60 @@ fun ProfileScreen(
                     "Song cache limit set to ${AudioCache.formatCapMb(applied)}",
                     Toast.LENGTH_SHORT
                 ).show()
+            }
+        )
+    }
+
+    // 7. Background Push Delivery Helper Dialog
+    if (showBackgroundDeliveryDialog) {
+        AlertDialog(
+            onDismissRequest = { showBackgroundDeliveryDialog = false },
+            containerColor = AlaktraCard,
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.NotificationsActive,
+                        contentDescription = null,
+                        tint = AlaktraMint
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "Closed-App Push Setup",
+                        color = AlaktraTextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            text = {
+                Text(
+                    text = notifManager.getBackgroundDeliveryInstructions(),
+                    color = AlaktraTextSecondary,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showBackgroundDeliveryDialog = false
+                        notifManager.openBackgroundDeliverySettings(context)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AlaktraMint,
+                        contentColor = Color(0xFF041C12)
+                    ),
+                    modifier = Modifier.testTag("open_autostart_settings_button")
+                ) {
+                    Text("Open Autostart", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showBackgroundDeliveryDialog = false },
+                    modifier = Modifier.testTag("dismiss_background_help_button")
+                ) {
+                    Text("Close", color = AlaktraTextSecondary)
+                }
             }
         )
     }
@@ -933,6 +1017,119 @@ private fun ServerEditingCard(
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PushNotificationsCard(
+    notificationsEnabled: Boolean,
+    showBackgroundHint: Boolean,
+    onOpenNotificationSettings: () -> Unit,
+    onOpenBackgroundHelp: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = AlaktraCard,
+        border = BorderStroke(1.dp, AlaktraBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (notificationsEnabled) AlaktraMint.copy(alpha = 0.14f) else StatusAmber.copy(alpha = 0.14f),
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.NotificationsActive,
+                                contentDescription = null,
+                                tint = if (notificationsEnabled) AlaktraMint else StatusAmber,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    Column {
+                        Text(
+                            text = "Push Notifications",
+                            color = AlaktraTextPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (notificationsEnabled) "Alerts allowed" else "Blocked in Android settings",
+                            color = if (notificationsEnabled) AlaktraMint else StatusAmber,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+
+                Surface(
+                    onClick = onOpenNotificationSettings,
+                    shape = CircleShape,
+                    color = AlaktraCardElevated,
+                    border = BorderStroke(1.dp, AlaktraBorder),
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("notifications_settings_button")
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "Notification Settings",
+                            tint = AlaktraTextPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+
+            Surface(
+                onClick = onOpenBackgroundHelp,
+                shape = RoundedCornerShape(50),
+                color = AlaktraCardElevated,
+                border = BorderStroke(1.dp, AlaktraBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("background_delivery_button")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = if (showBackgroundHint) {
+                            "Fix Closed-App Delivery (Autostart)"
+                        } else {
+                            "Background Delivery Settings"
+                        },
+                        color = AlaktraMint,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

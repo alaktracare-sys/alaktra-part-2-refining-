@@ -341,7 +341,7 @@ interface MusicApiService {
     suspend fun healthCheck(): Response<Map<String, Any>>
 
     @POST("notifications/register-token")
-    suspend fun registerDeviceToken(@Body body: RegisterTokenRequestDto): Map<String, Any>
+    suspend fun registerDeviceToken(@Body body: RegisterTokenRequestDto): Response<Map<String, Any>>
 
     @GET("notifications/history")
     suspend fun getNotificationHistory(
@@ -659,6 +659,21 @@ interface MusicApiService {
         @Field("club_id") clubId: Int,
         @Field("user_id") userId: Int
     ): Response<GenericSuccessResponse>
+
+    @FormUrlEncoded
+    @POST("club/rename")
+    suspend fun renameClub(
+        @Field("club_id") clubId: Int,
+        @Field("user_id") userId: Int,
+        @Field("name") name: String
+    ): Response<GenericSuccessResponse>
+
+    @FormUrlEncoded
+    @POST("fuse/leave")
+    suspend fun leaveFuse(
+        @Field("playlist_id") playlistId: Int,
+        @Field("user_id") userId: Int
+    ): Response<GenericSuccessResponse>
 }
 
 // ----------------- LOCATION PINS MODELS -----------------
@@ -769,5 +784,4 @@ data class RegisterTokenRequestDto(
     @SerializedName("device_info") val deviceInfo: String? = "",
     @SerializedName("clear_user") val clearUser: Boolean = false
 )
-
 

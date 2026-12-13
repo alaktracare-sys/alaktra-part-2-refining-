@@ -1,5 +1,6 @@
 package com.example.data.notifications
 
+import com.example.data.repository.MusicRepository
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 
@@ -7,7 +8,7 @@ class AlaktraFirebaseMessagingService : FirebaseMessagingService() {
 
     override fun onNewToken(token: String) {
         super.onNewToken(token)
-        AppNotificationManager(applicationContext).onFcmTokenRefreshed(token)
+        AppNotificationManager.getInstance(applicationContext).onFcmTokenRefreshed(token)
     }
 
     override fun onMessageReceived(remoteMessage: RemoteMessage) {
@@ -19,10 +20,15 @@ class AlaktraFirebaseMessagingService : FirebaseMessagingService() {
 
         if (title.isBlank() && message.isBlank()) return
 
-        AppNotificationManager(applicationContext).handleIncomingPush(
+        val currentUserId = runCatching {
+            MusicRepository.getInstance(applicationContext).authPreferences.getUser()?.id
+        }.getOrNull()
+
+        AppNotificationManager.getInstance(applicationContext).handleIncomingPush(
             notificationId = notificationId,
             title = title,
-            message = message
+            message = message,
+            userId = currentUserId
         )
     }
 }

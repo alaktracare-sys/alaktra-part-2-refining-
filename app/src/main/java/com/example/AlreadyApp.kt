@@ -21,6 +21,9 @@ class AlreadyApp : Application(), ImageLoaderFactory {
         com.example.ui.screens.player.ShapeAtlas.preloadAsync(this)
         repository = MusicRepository.getInstance(this)
         audioController = AudioController.getInstance(this)
+        val notifManager = com.example.data.notifications.AppNotificationManager.getInstance(this)
+        notifManager.ensureChannelCreated()
+        notifManager.registerDeviceTokenWithServer(repository.authPreferences.getUser()?.id)
     }
 
     override fun onTrimMemory(level: Int) {

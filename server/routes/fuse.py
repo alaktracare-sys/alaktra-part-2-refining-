@@ -568,3 +568,38 @@ def get_fuse_playlist(playlist_id: int, request: Request):
         }
     finally:
         db.close()
+
+
+@router.post("/leave")
+def leave_fuse_playlist(
+    playlist_id: int = Form(...),
+    user_id: int = Form(...)
+):
+    """Allows a user to leave their Fuse Blend playlist."""
+    db = get_db()
+    try:
+        pl = db.execute(
+            "SELECT id, fuse_id, is_fuse, user_id FROM playlists WHERE id = ? AND user_id = ?",
+            (playlist_id, user_id)
+        ).fetchone()
+        if not pl or int(pl["is_fuse"] or 0) != 1:
+            return {"success": True, "message": "Left Fuse playlist"}
+
+        fuse_id = pl["fuse_id"]
+        db.execute("DELETE FROM playlist_songs WHERE playlist_id = ?", (playlist_id,))
+        db.execute("DELETE FROM playlists WHERE id = ? AND user_id = ?", (playlist_id, user_id))
+
+        if fuse_id:
+            remaining = db.execute(
+                "SELECT 1 FROM playlists WHERE fuse_id = ? AND is_fuse = 1 LIMIT 1",
+                (fuse_id,)
+            ).fetchone()
+            if not remaining:
+                db.execute("DELETE FROM fuse_songs WHERE fuse_id = ?", (fuse_id,))
+                db.execute("DELETE FROM fuses WHERE id = ?", (fuse_id,))
+
+        db.commit()
+        return {"success": True, "message": "Left Fuse playlist"}
+    finally:
+        db.close()
+

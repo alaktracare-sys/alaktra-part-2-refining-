@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -37,9 +38,16 @@ import com.example.audio.AudioController
 import com.example.audio.ContextType
 import com.example.audio.PlaybackContext
 import com.example.data.repository.MusicRepository
+import com.example.model.ClubMember
 import com.example.model.ClubPlaylistDetails
 import com.example.model.Song
 import com.example.ui.components.BottomBlackGradientScrim
+import com.example.ui.components.ConfirmPlaylistActionDialog
+import com.example.ui.components.PlaylistActionRow
+import com.example.ui.components.PlaylistDropdownOptionRow
+import com.example.ui.components.PlaylistSearchAndPlayRow
+import com.example.ui.components.PlaylistTopHeaderBar
+import com.example.ui.components.RenamePlaylistDialog
 import com.example.ui.components.SongCover
 import com.example.ui.components.SongItemRow
 import com.example.ui.components.SongMenuBottomSheet
@@ -64,9 +72,13 @@ fun ClubScreen(
     var playlistDetails by remember { mutableStateOf<ClubPlaylistDetails?>(null) }
     var isLoadingDetails by remember { mutableStateOf(true) }
 
-    // Bottom sheet states
+    // Bottom sheet & dialog states
     var showCollaboratorsSheet by remember { mutableStateOf(false) }
     var showAddSongSheet by remember { mutableStateOf(false) }
+    var showRenameCollabDialog by remember { mutableStateOf(false) }
+    var showLeaveOrDeleteDialog by remember { mutableStateOf(false) }
+    var isSavingCopyToLibrary by remember { mutableStateOf(false) }
+    var playlistSearchQuery by remember(selectedClubId) { mutableStateOf("") }
     var selectedSongForMenu by remember { mutableStateOf<Song?>(null) }
 
     // Catalog search state
@@ -75,6 +87,8 @@ fun ClubScreen(
     var isLoadingCatalog by remember { mutableStateOf(false) }
 
     val playbackState by audioController.uiState.collectAsState()
+    val currentUser by repository.currentUser.collectAsState()
+    var removingUserId by remember { mutableStateOf<Int?>(null) }
 
     fun loadClubDetails(clubId: Int) {
         scope.launch {
@@ -114,8 +128,16 @@ fun ClubScreen(
 
     val contextUri = "alaktra:club:${selectedClubId ?: 0}"
     val effectiveTitle = playlistDetails?.name ?: "Collaborative Playlist"
-    val displaySongs = remember(playlistDetails) {
-        playlistDetails?.songs?.map { it.song } ?: emptyList()
+    val allClubSongs = remember(playlistDetails) { playlistDetails?.songs ?: emptyList() }
+    val displaySongs = remember(allClubSongs) { allClubSongs.map { it.song } }
+    val filteredClubSongs = remember(allClubSongs, playlistSearchQuery) {
+        if (playlistSearchQuery.isBlank()) allClubSongs else {
+            val q = playlistSearchQuery.trim().lowercase(Locale.ROOT)
+            allClubSongs.filter {
+                it.song.title.lowercase(Locale.ROOT).contains(q) ||
+                    it.song.artist.lowercase(Locale.ROOT).contains(q)
+            }
+        }
     }
 
     Box(
@@ -145,266 +167,147 @@ fun ClubScreen(
                                 )
                             )
                         )
-                        .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 12.dp)
+                        .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 14.dp)
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        // Top Navigation Bar
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            IconButton(
-                                onClick = onBack,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .background(AlaktraSurface.copy(alpha = 0.6f))
-                                    .testTag("club_back_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "Back",
-                                    tint = AlaktraTextPrimary
-                                )
-                            }
-
-                            if (playlistDetails != null) {
-                                IconButton(
-                                    onClick = { showCollaboratorsSheet = true },
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(CircleShape)
-                                        .background(AlaktraSurface.copy(alpha = 0.6f))
-                                        .testTag("club_collaborators_menu_btn")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Group,
-                                        contentDescription = "Collaborators",
-                                        tint = AlaktraMint
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(18.dp))
-
-                        // Cover + Playlist Info Row
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(72.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(Brush.linearGradient(listOf(AlaktraMint, AlaktraCyan)))
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.QueueMusic,
-                                    contentDescription = null,
-                                    tint = Color(0xFF041C12),
-                                    modifier = Modifier.size(36.dp)
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.width(16.dp))
-
-                            Column(
-                                verticalArrangement = Arrangement.Center,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(
-                                    text = effectiveTitle,
-                                    style = MaterialTheme.typography.headlineMedium.copy(
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 24.sp,
-                                        lineHeight = 30.sp
-                                    ),
-                                    color = AlaktraTextPrimary,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "${displaySongs.size} tracks ",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = AlaktraTextSecondary
-                                )
-                                if (playlistDetails != null) {
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(AlaktraSurface.copy(alpha = 0.7f))
-                                            .clickable { showCollaboratorsSheet = true }
-                                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Key,
-                                            contentDescription = null,
-                                            tint = AlaktraMint,
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(
-                                            text = "Code: #${playlistDetails!!.code}",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = AlaktraMint
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(20.dp))
-
-                        // Action Bar Row
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 2.dp)
-                        ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                // Collaborators drawer button
-                                Surface(
-                                    shape = RoundedCornerShape(20.dp),
-                                    color = AlaktraSurface,
-                                    border = BorderStroke(1.dp, AlaktraBorder),
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .clip(RoundedCornerShape(20.dp))
-                                        .clickable { showCollaboratorsSheet = true }
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.padding(horizontal = 14.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.People,
-                                            contentDescription = null,
-                                            tint = AlaktraMint,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = "Collaborators (${playlistDetails?.members?.size ?: 1})",
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = AlaktraTextPrimary
-                                        )
-                                    }
-                                }
-
-                                // Shuffle play button
-                                IconButton(
-                                    onClick = {
-                                        if (displaySongs.isNotEmpty()) {
-                                            val ctx = PlaybackContext(
-                                                uri = contextUri,
-                                                type = ContextType.PLAYLIST,
-                                                name = effectiveTitle,
-                                                trackIds = displaySongs.map { it.id },
-                                                tracks = displaySongs
-                                            )
-                                            audioController.playContext(ctx, startIndex = 0, autoShuffle = true)
+                        // Row 1: Back button | Rounded Collab Name Box | 3-dot More button
+                        PlaylistTopHeaderBar(
+                            title = effectiveTitle,
+                            onBack = onBack,
+                            backContentDescription = "Back",
+                            backTestTag = "club_back_button",
+                            moreTestTag = "club_more_button",
+                            showMoreButton = playlistDetails != null,
+                            moreMenuContent = { dismiss ->
+                                val details = playlistDetails
+                                if (details != null) {
+                                    PlaylistDropdownOptionRow(
+                                        icon = Icons.Default.People,
+                                        label = "Collaborators",
+                                        iconTint = AlaktraMint,
+                                        testTag = "club_menu_collaborators",
+                                        onClick = {
+                                            dismiss()
+                                            showCollaboratorsSheet = true
                                         }
-                                    },
-                                    modifier = Modifier
-                                        .requiredSize(48.dp)
-                                        .clip(CircleShape)
-                                        .background(AlaktraSurface)
-                                        .border(1.dp, AlaktraBorder, CircleShape)
-                                        .testTag("club_shuffle_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Shuffle,
-                                        contentDescription = "Shuffle",
-                                        tint = AlaktraTextSecondary,
-                                        modifier = Modifier.size(22.dp)
                                     )
+                                    PlaylistDropdownOptionRow(
+                                        icon = Icons.Default.Edit,
+                                        label = "Rename collab",
+                                        iconTint = AlaktraTextPrimary,
+                                        testTag = "club_menu_rename",
+                                        onClick = {
+                                            dismiss()
+                                            showRenameCollabDialog = true
+                                        }
+                                    )
+                                    if (details.isOwner) {
+                                        PlaylistDropdownOptionRow(
+                                            icon = Icons.Default.DeleteForever,
+                                            label = "Delete collab",
+                                            iconTint = Color(0xFFEF4444),
+                                            textColor = Color(0xFFEF4444),
+                                            testTag = "club_menu_delete",
+                                            onClick = {
+                                                dismiss()
+                                                showLeaveOrDeleteDialog = true
+                                            }
+                                        )
+                                    } else {
+                                        PlaylistDropdownOptionRow(
+                                            icon = Icons.AutoMirrored.Filled.ExitToApp,
+                                            label = "Leave collab",
+                                            iconTint = Color(0xFFEF4444),
+                                            textColor = Color(0xFFEF4444),
+                                            testTag = "club_menu_leave",
+                                            onClick = {
+                                                dismiss()
+                                                showLeaveOrDeleteDialog = true
+                                            }
+                                        )
+                                    }
                                 }
                             }
+                        )
 
-                            Spacer(modifier = Modifier.width(12.dp))
+                        Spacer(modifier = Modifier.height(14.dp))
 
-                            // Large Play button
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .requiredSize(56.dp)
-                                    .clip(CircleShape)
-                                    .background(Brush.linearGradient(listOf(AlaktraMint, AlaktraCyan)))
-                                    .clickable {
-                                        if (displaySongs.isNotEmpty()) {
-                                            val ctx = PlaybackContext(
-                                                uri = contextUri,
-                                                type = ContextType.PLAYLIST,
-                                                name = effectiveTitle,
-                                                trackIds = displaySongs.map { it.id },
-                                                tracks = displaySongs
-                                            )
-                                            audioController.playContext(ctx, startIndex = 0, autoShuffle = false)
+                        // Row 2: Add to library | Add to playlist | Shuffle
+                        PlaylistActionRow(
+                            leftLabel = "Add to library",
+                            leftIcon = Icons.Default.LibraryAdd,
+                            leftIconTint = AlaktraMint,
+                            isLeftLoading = isSavingCopyToLibrary,
+                            leftTestTag = "club_add_to_library_button",
+                            onLeftClick = {
+                                if (displaySongs.isEmpty()) {
+                                    Toast.makeText(context, "No tracks to save yet", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    isSavingCopyToLibrary = true
+                                    scope.launch {
+                                        val res = repository.savePlaylistCopyToLibrary(effectiveTitle, displaySongs)
+                                        isSavingCopyToLibrary = false
+                                        res.onSuccess { saved ->
+                                            Toast.makeText(context, "Added \"${saved.name}\" to library", Toast.LENGTH_SHORT).show()
+                                        }.onFailure {
+                                            Toast.makeText(context, "Could not save playlist copy", Toast.LENGTH_SHORT).show()
                                         }
                                     }
-                                    .testTag("club_play_all_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.PlayArrow,
-                                    contentDescription = "Play",
-                                    tint = Color(0xFF041C12),
-                                    modifier = Modifier.size(34.dp)
-                                )
+                                }
+                            },
+                            middleLabel = "Add to playlist",
+                            middleIcon = Icons.Default.Add,
+                            middleIconTint = AlaktraMint,
+                            middleTestTag = "club_add_tracks_button",
+                            onMiddleClick = {
+                                loadCatalog()
+                                showAddSongSheet = true
+                            },
+                            shuffleContentDescription = "Shuffle",
+                            shuffleTestTag = "club_shuffle_button",
+                            onShuffleClick = {
+                                if (displaySongs.isNotEmpty()) {
+                                    val ctx = PlaybackContext(
+                                        uri = contextUri,
+                                        type = ContextType.PLAYLIST,
+                                        name = effectiveTitle,
+                                        trackIds = displaySongs.map { it.id },
+                                        tracks = displaySongs
+                                    )
+                                    audioController.playContext(ctx, startIndex = 0, autoShuffle = true)
+                                }
                             }
-                        }
-                    }
-                }
-            }
+                        )
 
-            // Add Tracks Row
-            item {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            loadCatalog()
-                            showAddSongSheet = true
-                        }
-                        .padding(horizontal = 20.dp, vertical = 10.dp)
-                        .testTag("club_add_tracks_row")
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(AlaktraSurface)
-                            .border(1.dp, AlaktraBorder, RoundedCornerShape(10.dp))
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = null,
-                            tint = AlaktraMint,
-                            modifier = Modifier.size(24.dp)
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        // Row 3: Search bar on left | Play button on right
+                        PlaylistSearchAndPlayRow(
+                            searchQuery = playlistSearchQuery,
+                            onSearchQueryChange = { playlistSearchQuery = it },
+                            placeholder = "Search in $effectiveTitle",
+                            playContentDescription = "Play",
+                            searchTestTag = "club_search_input",
+                            playTestTag = "club_play_all_button",
+                            onPlayClick = {
+                                val targetList = if (playlistSearchQuery.isNotBlank() && filteredClubSongs.isNotEmpty()) {
+                                    filteredClubSongs.map { it.song }
+                                } else {
+                                    displaySongs
+                                }
+                                if (targetList.isNotEmpty()) {
+                                    val ctx = PlaybackContext(
+                                        uri = contextUri,
+                                        type = ContextType.PLAYLIST,
+                                        name = effectiveTitle,
+                                        trackIds = targetList.map { it.id },
+                                        tracks = targetList
+                                    )
+                                    audioController.playContext(ctx, startIndex = 0, autoShuffle = false)
+                                }
+                            }
                         )
                     }
-
-                    Spacer(modifier = Modifier.width(14.dp))
-
-                    Text(
-                        text = "Add tracks to playlist",
-                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
-                        color = AlaktraTextPrimary
-                    )
                 }
             }
 
@@ -450,12 +353,42 @@ fun ClubScreen(
                         }
                     }
                 }
+            } else if (filteredClubSongs.isEmpty()) {
+                item {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 40.dp, horizontal = 24.dp)
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = Icons.Default.SearchOff,
+                                contentDescription = null,
+                                tint = AlaktraTextMuted,
+                                modifier = Modifier.size(42.dp)
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = "No matching tracks",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = AlaktraTextPrimary
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Try another song title or artist name.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AlaktraTextSecondary
+                            )
+                        }
+                    }
+                }
             } else {
                 itemsIndexed(
-                    items = playlistDetails?.songs ?: emptyList(),
+                    items = filteredClubSongs,
                     key = { _, clubSong -> clubSong.song.id },
                     contentType = { _, _ -> "song_row" }
-                ) { index, clubSong ->
+                ) { _, clubSong ->
                     val song = clubSong.song
                     val isCurrent = playbackState.currentSong?.id == song.id
                     SongItemRow(
@@ -474,6 +407,7 @@ fun ClubScreen(
                             }
                         },
                         onSongClick = {
+                            val realIndex = displaySongs.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
                             val ctx = PlaybackContext(
                                 uri = contextUri,
                                 type = ContextType.PLAYLIST,
@@ -481,7 +415,7 @@ fun ClubScreen(
                                 trackIds = displaySongs.map { it.id },
                                 tracks = displaySongs
                             )
-                            audioController.playContext(ctx, startIndex = index, autoShuffle = false)
+                            audioController.playContext(ctx, startIndex = realIndex, autoShuffle = false)
                         },
                         onLikeToggle = {
                             scope.launch {
@@ -536,69 +470,82 @@ fun ClubScreen(
     // COLLABORATORS & CODE DRAWER (BOTTOM SHEET)
     if (showCollaboratorsSheet && playlistDetails != null) {
         val details = playlistDetails!!
+        val currentUserId = currentUser?.id
+        val sortedMembers = remember(details.members, details.ownerUserId, currentUserId) {
+            details.members.sortedWith(
+                compareBy<ClubMember>(
+                    { member ->
+                        when {
+                            member.userId == details.ownerUserId || member.isOwner -> 0
+                            currentUserId != null && member.userId == currentUserId -> 1
+                            else -> 2
+                        }
+                    },
+                    { it.username.lowercase(Locale.ROOT) }
+                )
+            )
+        }
         ModalBottomSheet(
             onDismissRequest = { showCollaboratorsSheet = false },
             containerColor = AlaktraCard,
             contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
         ) {
-            Box(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
                     .navigationBarsPadding()
-                    .padding(bottom = 64.dp)
+                    .padding(bottom = 28.dp)
+                    .testTag("club_collaborators_drawer")
             ) {
-                Text(
-                    text = "Collaborative Playlist Info",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = Color.White
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Invite Code Card
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = AlaktraSurface),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, AlaktraBorder)
+                // Top Row: Rounded Code Pellet (code only, no #) + Copy Button beside it
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = AlaktraSurface,
+                        border = BorderStroke(1.dp, AlaktraBorder),
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                            .heightIn(min = 48.dp)
+                            .testTag("club_invite_code_pellet")
                     ) {
-                        Column {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
+                        ) {
                             Text(
-                                text = "INVITE CODE",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = AlaktraTextMuted
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "#${details.code}",
-                                fontSize = 22.sp,
+                                text = details.code,
+                                fontSize = 18.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = AlaktraMint
+                                letterSpacing = 1.6.sp,
+                                color = AlaktraMint,
+                                maxLines = 1
                             )
                         }
+                    }
 
-                        Button(
-                            onClick = {
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                clipboard.setPrimaryClip(ClipData.newPlainText("Club Invite Code", details.code))
-                                Toast.makeText(context, "Invite code #${details.code} copied!", Toast.LENGTH_SHORT).show()
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = AlaktraMint, contentColor = Color(0xFF041C12)),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Copy Code", fontWeight = FontWeight.Bold)
+                    Surface(
+                        onClick = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("Club Invite Code", details.code))
+                            Toast.makeText(context, "Invite code ${details.code} copied!", Toast.LENGTH_SHORT).show()
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        color = AlaktraMint,
+                        contentColor = Color(0xFF041C12),
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("club_copy_code_button")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.ContentCopy,
+                                contentDescription = "Copy invite code",
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
                     }
                 }
@@ -606,71 +553,151 @@ fun ClubScreen(
                 Spacer(modifier = Modifier.height(20.dp))
 
                 Text(
-                    text = "Collaborators (${details.members.size})",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = AlaktraTextPrimary
+                    text = "COLLABORATORS",
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 13.sp,
+                        letterSpacing = 1.2.sp
+                    ),
+                    color = Color.White,
+                    modifier = Modifier.testTag("club_collaborators_header")
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 240.dp)
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = AlaktraSurface,
+                    border = BorderStroke(1.dp, AlaktraBorder),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    items(details.members) { member ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 6.dp)
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 260.dp)
+                    ) {
+                        itemsIndexed(
+                            items = sortedMembers,
+                            key = { _, member -> member.userId }
+                        ) { index, member ->
+                            val isMemberAdmin = member.userId == details.ownerUserId || member.isOwner
+                            val canRemoveMember = details.isOwner && !isMemberAdmin
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .background(AlaktraMint.copy(alpha = 0.2f))
-                                    .border(1.dp, AlaktraMint.copy(alpha = 0.5f), CircleShape)
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp)
+                                    .padding(start = 14.dp, end = if (canRemoveMember) 4.dp else 14.dp, top = 6.dp, bottom = 6.dp)
+                                    .testTag("club_collaborator_row_${member.userId}")
                             ) {
-                                Text(
-                                    text = member.username.take(1).uppercase(Locale.ROOT),
-                                    fontWeight = FontWeight.Bold,
-                                    color = AlaktraMint
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = member.username,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (member.userId == details.ownerUserId) {
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = AlaktraMint.copy(alpha = 0.2f)
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (isMemberAdmin) AlaktraMint.copy(alpha = 0.22f)
+                                            else Color.White.copy(alpha = 0.08f)
+                                        )
+                                        .border(
+                                            width = 1.dp,
+                                            color = if (isMemberAdmin) AlaktraMint.copy(alpha = 0.55f) else AlaktraBorder,
+                                            shape = CircleShape
+                                        )
                                 ) {
                                     Text(
-                                        text = "Host",
-                                        color = AlaktraMint,
-                                        fontSize = 11.sp,
+                                        text = member.username.take(1).uppercase(Locale.ROOT),
                                         fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        color = if (isMemberAdmin) AlaktraMint else Color.White
                                     )
                                 }
+
+                                Spacer(modifier = Modifier.width(12.dp))
+
+                                Text(
+                                    text = member.username,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+
+                                if (isMemberAdmin) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = AlaktraMint.copy(alpha = 0.16f)
+                                    ) {
+                                        Text(
+                                            text = "Admin",
+                                            color = AlaktraMint,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                } else if (canRemoveMember) {
+                                    IconButton(
+                                        enabled = removingUserId == null,
+                                        onClick = {
+                                            removingUserId = member.userId
+                                            scope.launch {
+                                                val res = repository.removeClubMember(details.clubId, member.userId)
+                                                removingUserId = null
+                                                if (res.isSuccess) {
+                                                    playlistDetails = playlistDetails?.let { cur ->
+                                                        cur.copy(members = cur.members.filterNot { it.userId == member.userId })
+                                                    }
+                                                    Toast.makeText(context, "Removed ${member.username}", Toast.LENGTH_SHORT).show()
+                                                } else {
+                                                    Toast.makeText(context, "Could not remove ${member.username}", Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("club_remove_member_${member.userId}")
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .clip(CircleShape)
+                                                .background(AlaktraCard)
+                                                .border(1.dp, AlaktraBorder, CircleShape)
+                                        ) {
+                                            if (removingUserId == member.userId) {
+                                                CircularProgressIndicator(
+                                                    color = AlaktraMint,
+                                                    strokeWidth = 2.dp,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = Icons.Default.Close,
+                                                    contentDescription = "Remove ${member.username}",
+                                                    tint = AlaktraTextSecondary,
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if (index < sortedMembers.lastIndex) {
+                                HorizontalDivider(
+                                    color = AlaktraBorder.copy(alpha = 0.35f),
+                                    modifier = Modifier.padding(horizontal = 14.dp)
+                                )
                             }
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
-                HorizontalDivider(color = AlaktraBorder.copy(alpha = 0.5f))
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(20.dp))
 
-                // Action Menu items
                 if (details.isOwner) {
-                    OutlinedButton(
+                    Button(
                         onClick = {
                             showCollaboratorsSheet = false
                             scope.launch {
@@ -683,16 +710,22 @@ fun ClubScreen(
                                 }
                             }
                         },
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFEF4444)),
-                        border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.5f)),
-                        modifier = Modifier.fillMaxWidth()
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFFEF4444),
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(24.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("club_delete_button")
                     ) {
                         Icon(Icons.Default.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Delete Collaborative Playlist", fontWeight = FontWeight.Bold)
                     }
                 } else {
-                    OutlinedButton(
+                    Button(
                         onClick = {
                             showCollaboratorsSheet = false
                             scope.launch {
@@ -705,23 +738,21 @@ fun ClubScreen(
                                 }
                             }
                         },
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFEF4444)),
-                        border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.5f)),
-                        modifier = Modifier.fillMaxWidth()
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFFEF4444),
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(24.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("club_leave_button")
                     ) {
-                        Icon(Icons.Default.ExitToApp, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Leave Collaborative Playlist", fontWeight = FontWeight.Bold)
                     }
                 }
-            }
-            BottomBlackGradientScrim(
-                extraHeight = 56.dp,
-                minHeight = 68.dp,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .zIndex(10f)
-            )
             }
         }
     }
@@ -867,5 +898,64 @@ fun ClubScreen(
             )
             }
         }
+    }
+
+    if (showRenameCollabDialog && playlistDetails != null) {
+        val details = playlistDetails!!
+        RenamePlaylistDialog(
+            initialName = details.name,
+            title = "Rename Collab",
+            onDismiss = { showRenameCollabDialog = false },
+            onConfirm = { newName ->
+                showRenameCollabDialog = false
+                scope.launch {
+                    val res = repository.renameClub(details.clubId, newName)
+                    res.onSuccess { updatedName ->
+                        playlistDetails = playlistDetails?.copy(name = updatedName)
+                        Toast.makeText(context, "Renamed to $updatedName", Toast.LENGTH_SHORT).show()
+                    }.onFailure { err ->
+                        Toast.makeText(context, err.message ?: "Could not rename collab", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        )
+    }
+
+    if (showLeaveOrDeleteDialog && playlistDetails != null) {
+        val details = playlistDetails!!
+        ConfirmPlaylistActionDialog(
+            title = if (details.isOwner) "Delete Collab?" else "Leave Collab?",
+            message = if (details.isOwner) {
+                "Permanently delete \"${details.name}\" for all collaborators?"
+            } else {
+                "Leave \"${details.name}\"? You can rejoin later with the invite code."
+            },
+            confirmLabel = if (details.isOwner) "Delete" else "Leave",
+            onDismiss = { showLeaveOrDeleteDialog = false },
+            onConfirm = {
+                showLeaveOrDeleteDialog = false
+                scope.launch {
+                    val res = if (details.isOwner) {
+                        repository.deleteClub(details.clubId)
+                    } else {
+                        repository.leaveClub(details.clubId)
+                    }
+                    if (res.isSuccess) {
+                        Toast.makeText(
+                            context,
+                            if (details.isOwner) "Playlist deleted" else "Left collaborative playlist",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        onBack()
+                    } else {
+                        Toast.makeText(
+                            context,
+                            if (details.isOwner) "Could not delete playlist" else "Could not leave playlist",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
+        )
     }
 }

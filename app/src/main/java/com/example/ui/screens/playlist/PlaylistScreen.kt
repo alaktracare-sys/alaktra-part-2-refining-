@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -38,15 +39,20 @@ import com.example.model.DailyPlaylist
 import com.example.model.Playlist
 import com.example.model.Song
 import com.example.ui.components.CacheCapSettingsDialog
-import com.example.ui.components.DailyPlaylistCollageCover
+import com.example.ui.components.ConfirmPlaylistActionDialog
 import com.example.ui.components.FuseBlendStoryDialog
 import com.example.ui.components.FuseContributorBadge
-import com.example.ui.components.FuseDualAvatarCover
+import com.example.ui.components.PlaylistActionRow
+import com.example.ui.components.PlaylistDropdownOptionRow
+import com.example.ui.components.PlaylistSearchAndPlayRow
+import com.example.ui.components.PlaylistTopHeaderBar
+import com.example.ui.components.RenamePlaylistDialog
 import com.example.ui.components.SongItemRow
 import com.example.ui.components.SongMenuBottomSheet
 import com.example.ui.components.parseDailyAccentColor
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -68,6 +74,12 @@ fun PlaylistScreen(
     var selectedSongForMenu by remember { mutableStateOf<Song?>(null) }
     var showCacheCapDialog by remember { mutableStateOf(false) }
     var showBlendStoryDialog by remember { mutableStateOf(false) }
+    var showRenameDialog by remember { mutableStateOf(false) }
+    var showDeleteConfirmDialog by remember { mutableStateOf(false) }
+    var showLeaveFuseConfirmDialog by remember { mutableStateOf(false) }
+    var isSavingCopyToLibrary by remember { mutableStateOf(false) }
+    var renamedTitle by remember(playlistId) { mutableStateOf<String?>(null) }
+    var searchQuery by remember(playlistId) { mutableStateOf("") }
     var cacheCapMb by remember { mutableIntStateOf(AudioCache.getCacheCapMb(context)) }
     val scope = rememberCoroutineScope()
 
@@ -77,8 +89,10 @@ fun PlaylistScreen(
     val isDailyPlaylist = !isDownloadedPlaylist && !isLikedPlaylist && !isOfflineBackup && Playlist.isDailyPlaylistId(playlistId)
     val isFusePlaylist = !isDownloadedPlaylist && !isLikedPlaylist && !isOfflineBackup && !isDailyPlaylist &&
         (fusePlaylistMeta?.isFuse == true || FuseCodeCodec.isFusePlaylistName(playlistName))
+    val isEditableNormalPlaylist = !isDownloadedPlaylist && !isLikedPlaylist && !isOfflineBackup && !isDailyPlaylist && !isFusePlaylist
 
-    val effectiveTitle = dailyPlaylistMeta?.name?.takeIf { it.isNotBlank() }
+    val effectiveTitle = renamedTitle?.takeIf { it.isNotBlank() }
+        ?: dailyPlaylistMeta?.name?.takeIf { it.isNotBlank() }
         ?: fusePlaylistMeta?.name?.takeIf { it.isNotBlank() }
         ?: playlistName
     val dailyAccentColor = remember(dailyPlaylistMeta?.accentColorHex) {
@@ -107,6 +121,18 @@ fun PlaylistScreen(
     }
 
     val displaySongs = if (isDownloadedPlaylist) liveDownloadedSongs else songs
+    val filteredSongs = remember(displaySongs, searchQuery) {
+        if (searchQuery.isBlank()) displaySongs else {
+            val q = searchQuery.trim().lowercase(Locale.ROOT)
+            displaySongs.filter {
+                it.title.lowercase(Locale.ROOT).contains(q) ||
+                    it.artist.lowercase(Locale.ROOT).contains(q)
+            }
+        }
+    }
+    val allSongsDownloaded = remember(displaySongs) {
+        displaySongs.isNotEmpty() && displaySongs.all { it.isDownloaded || it.localPath != null }
+    }
     val contextUri = when {
         isFusePlaylist -> "alaktra:fuse:$playlistId"
         isDailyPlaylist -> "alaktra:daily:$playlistId"
@@ -212,419 +238,186 @@ fun PlaylistScreen(
                                 }
                             )
                         )
-                        .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 12.dp)
+                        .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 14.dp)
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        // Top Bar: Back button only
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            IconButton(
-                                onClick = onBack,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .background(AlaktraSurface.copy(alpha = 0.6f))
-                                    .testTag("playlist_back_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = stringResource(R.string.playlist_back),
-                                    tint = AlaktraTextPrimary
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(18.dp))
-
-                        // Cover + Playlist Title Row
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (isDailyPlaylist) {
-                                val coverUrls = dailyPlaylistMeta?.previewCovers
-                                    ?.takeIf { it.isNotEmpty() }
-                                    ?: displaySongs.mapNotNull { it.coverUrl.takeIf(String::isNotBlank) }.distinct().take(4)
-                                DailyPlaylistCollageCover(
-                                    coverUrls = coverUrls,
-                                    accentColor = dailyAccentColor,
-                                    cornerRadius = 16.dp,
-                                    modifier = Modifier.size(84.dp)
-                                )
-                            } else if (isFusePlaylist) {
-                                FuseDualAvatarCover(
-                                    user1Name = fuseUser1Name,
-                                    user2Name = fuseUser2Name,
-                                    size = 84.dp,
-                                    cornerRadius = 18.dp
-                                )
-                            } else {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(72.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(
-                                            when {
-                                                isOfflineBackup -> Brush.linearGradient(listOf(Color(0xFF0369A1), Color(0xFF06B6D4), AlaktraMint))
-                                                isLikedPlaylist -> Brush.linearGradient(listOf(Color(0xFF4F46E5), Color(0xFF06B6D4), AlaktraMint))
-                                                isDownloadedPlaylist -> Brush.linearGradient(listOf(Color(0xFF0F766E), Color(0xFF14B8A6), AlaktraMint))
-                                                else -> Brush.linearGradient(listOf(AlaktraMint, AlaktraCyan))
-                                            }
-                                        )
-                                ) {
-                                    Icon(
-                                        imageVector = when {
-                                            isOfflineBackup -> Icons.Default.CloudDone
-                                            isLikedPlaylist -> Icons.Default.Favorite
-                                            isDownloadedPlaylist -> Icons.Default.DownloadDone
-                                            else -> Icons.Default.QueueMusic
-                                        },
-                                        contentDescription = null,
-                                        tint = when {
-                                            isOfflineBackup || isLikedPlaylist || isDownloadedPlaylist -> Color.White
-                                            else -> Color(0xFF041C12)
-                                        },
-                                        modifier = Modifier.size(36.dp)
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.width(16.dp))
-
-                            Column(
-                                verticalArrangement = Arrangement.Center,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(
-                                    text = effectiveTitle,
-                                    style = MaterialTheme.typography.headlineMedium.copy(
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = if (isFusePlaylist) 25.sp else 24.sp,
-                                        lineHeight = 30.sp
-                                    ),
-                                    color = AlaktraTextPrimary,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (!isFusePlaylist) {
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = when {
-                                            isDailyPlaylist -> "${displaySongs.size} tracks • Personalized Daily Mix"
-                                            isOfflineBackup -> "${displaySongs.size} tracks • Offline Backup (Cache Memory)"
-                                            isDownloadedPlaylist -> "${displaySongs.size} tracks • Offline Music"
-                                            isLikedPlaylist -> "${displaySongs.size} tracks • Favorites Collection"
-                                            else -> "${displaySongs.size} tracks • Alaktra Collection"
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = if (isDailyPlaylist) dailyAccentColor else AlaktraTextSecondary
-                                    )
-                                    if (isDailyPlaylist) {
-                                        val mixSubtitle = dailyPlaylistMeta?.subtitle
-                                        if (!mixSubtitle.isNullOrBlank()) {
-                                            Text(
-                                                text = mixSubtitle,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = AlaktraTextSecondary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(20.dp))
-
-                        // Action Bar Row: Relocated Taste Match pill (or Download/Status) on left, Shuffle + Circular Play on right
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 2.dp)
-                        ) {
-                            if (isFusePlaylist) {
-                                Box(
-                                    contentAlignment = Alignment.CenterStart,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(50),
-                                        color = Color(0xFF0A141A).copy(alpha = 0.65f),
-                                        border = BorderStroke(1.2.dp, AlaktraMint.copy(alpha = 0.68f)),
-                                        modifier = Modifier
-                                            .heightIn(min = 48.dp)
-                                            .clip(RoundedCornerShape(50))
-                                            .clickable { showBlendStoryDialog = true }
-                                            .testTag("fuse_blend_story_button")
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.AutoAwesome,
-                                                contentDescription = null,
-                                                tint = AlaktraMint,
-                                                modifier = Modifier.size(17.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = stringResource(R.string.fuse_blend_story_cta, fuseMatchScore),
-                                                style = MaterialTheme.typography.labelLarge.copy(
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    fontSize = 12.5.sp
-                                                ),
-                                                color = Color.White,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.width(12.dp))
-
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    IconButton(
-                                        onClick = {
-                                            if (displaySongs.isNotEmpty()) {
-                                                val ctx = PlaybackContext(
-                                                    uri = contextUri,
-                                                    type = ContextType.PLAYLIST,
-                                                    name = effectiveTitle,
-                                                    trackIds = displaySongs.map { it.id },
-                                                    tracks = displaySongs
-                                                )
-                                                audioController.playContext(ctx, startIndex = 0, autoShuffle = true)
-                                            }
-                                        },
-                                        modifier = Modifier
-                                            .requiredSize(48.dp)
-                                            .clip(CircleShape)
-                                            .background(AlaktraSurface.copy(alpha = 0.85f))
-                                            .border(1.dp, AlaktraBorder, CircleShape)
-                                            .testTag("playlist_shuffle_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Shuffle,
-                                            contentDescription = stringResource(R.string.playlist_shuffle),
-                                            tint = AlaktraTextSecondary,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .requiredSize(56.dp)
-                                            .clip(CircleShape)
-                                            .background(Brush.linearGradient(listOf(AlaktraMint, AlaktraCyan)))
-                                            .clickable {
-                                                if (displaySongs.isNotEmpty()) {
-                                                    val ctx = PlaybackContext(
-                                                        uri = contextUri,
-                                                        type = ContextType.PLAYLIST,
-                                                        name = effectiveTitle,
-                                                        trackIds = displaySongs.map { it.id },
-                                                        tracks = displaySongs
-                                                    )
-                                                    audioController.playContext(ctx, startIndex = 0, autoShuffle = false)
-                                                }
-                                            }
-                                            .testTag("playlist_play_all_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.PlayArrow,
-                                            contentDescription = stringResource(R.string.playlist_play_all),
-                                            tint = Color(0xFF041C12),
-                                            modifier = Modifier.size(34.dp)
-                                        )
-                                    }
-                                }
-                            } else {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    if (isDownloadedPlaylist || isOfflineBackup) {
-                                        Surface(
-                                            shape = RoundedCornerShape(20.dp),
-                                            color = (if (isOfflineBackup) Color(0xFF0369A1) else Color(0xFF0F766E)).copy(alpha = 0.25f),
-                                            border = BorderStroke(1.dp, (if (isOfflineBackup) Color(0xFF06B6D4) else Color(0xFF14B8A6)).copy(alpha = 0.5f)),
-                                            modifier = if (isOfflineBackup) {
-                                                Modifier
-                                                    .heightIn(min = 48.dp)
-                                                    .clip(RoundedCornerShape(20.dp))
-                                                    .clickable { showCacheCapDialog = true }
-                                            } else Modifier
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = if (isOfflineBackup) Icons.Default.CloudDone else Icons.Default.OfflinePin,
-                                                    contentDescription = null,
-                                                    tint = if (isOfflineBackup) AlaktraCyan else AlaktraMint,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text(
-                                                    text = if (isOfflineBackup) "Cache Cap: ${AudioCache.formatCapMb(cacheCapMb)}" else "Offline Ready",
-                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                                    color = if (isOfflineBackup) AlaktraCyan else AlaktraMint,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                if (isOfflineBackup) {
-                                                    Spacer(modifier = Modifier.width(4.dp))
-                                                    Icon(
-                                                        imageVector = Icons.Default.Tune,
-                                                        contentDescription = null,
-                                                        tint = AlaktraCyan,
-                                                        modifier = Modifier.size(14.dp)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    } else {
-                                        // Download all button (only on normal/liked playlists, NEVER on Fuse)
-                                        IconButton(
+                        // Row 1: Back button | Rounded Playlist Name Box | 3-dot More button
+                        PlaylistTopHeaderBar(
+                            title = effectiveTitle,
+                            onBack = onBack,
+                            backContentDescription = stringResource(R.string.playlist_back),
+                            backTestTag = "playlist_back_button",
+                            moreTestTag = "playlist_more_button",
+                            showMoreButton = isEditableNormalPlaylist || isFusePlaylist || isOfflineBackup,
+                            moreMenuContent = { dismiss ->
+                                when {
+                                    isEditableNormalPlaylist -> {
+                                        PlaylistDropdownOptionRow(
+                                            icon = Icons.Default.Edit,
+                                            label = "Rename playlist",
+                                            iconTint = AlaktraMint,
+                                            testTag = "playlist_menu_rename",
                                             onClick = {
-                                                scope.launch {
-                                                    songs.forEach { song ->
-                                                        if (!song.isDownloaded) {
-                                                            repository.downloadManager.downloadSong(song)
-                                                        }
+                                                dismiss()
+                                                showRenameDialog = true
+                                            }
+                                        )
+                                        PlaylistDropdownOptionRow(
+                                            icon = Icons.Default.Delete,
+                                            label = "Delete playlist",
+                                            iconTint = Color(0xFFEF4444),
+                                            textColor = Color(0xFFEF4444),
+                                            testTag = "playlist_menu_delete",
+                                            onClick = {
+                                                dismiss()
+                                                showDeleteConfirmDialog = true
+                                            }
+                                        )
+                                    }
+                                    isFusePlaylist -> {
+                                        PlaylistDropdownOptionRow(
+                                            icon = Icons.AutoMirrored.Filled.ExitToApp,
+                                            label = "Leave fuse",
+                                            iconTint = Color(0xFFEF4444),
+                                            textColor = Color(0xFFEF4444),
+                                            testTag = "playlist_menu_leave_fuse",
+                                            onClick = {
+                                                dismiss()
+                                                showLeaveFuseConfirmDialog = true
+                                            }
+                                        )
+                                    }
+                                    isOfflineBackup -> {
+                                        PlaylistDropdownOptionRow(
+                                            icon = Icons.Default.Tune,
+                                            label = "Cache cap (${AudioCache.formatCapMb(cacheCapMb)})",
+                                            iconTint = AlaktraCyan,
+                                            testTag = "playlist_menu_cache_cap",
+                                            onClick = {
+                                                dismiss()
+                                                showCacheCapDialog = true
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        )
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        // Row 2: Left (Download / Add to library) | Middle (Add to playlist / x% TASTE MATCH) | Right (Shuffle)
+                        PlaylistActionRow(
+                            leftLabel = when {
+                                isFusePlaylist -> "Add to library"
+                                isOfflineBackup -> "Cap: ${AudioCache.formatCapMb(cacheCapMb)}"
+                                isDownloadedPlaylist -> "Offline Ready"
+                                allSongsDownloaded -> "Downloaded"
+                                else -> "Download"
+                            },
+                            leftIcon = when {
+                                isFusePlaylist -> Icons.Default.LibraryAdd
+                                isOfflineBackup -> Icons.Default.Tune
+                                isDownloadedPlaylist || allSongsDownloaded -> Icons.Default.DownloadDone
+                                else -> Icons.Default.DownloadForOffline
+                            },
+                            leftIconTint = if (isOfflineBackup) AlaktraCyan else AlaktraMint,
+                            leftEnabled = !isDownloadedPlaylist,
+                            isLeftLoading = isSavingCopyToLibrary,
+                            leftTestTag = if (isFusePlaylist) "fuse_add_to_library_button" else "playlist_download_all_button",
+                            onLeftClick = {
+                                when {
+                                    isFusePlaylist -> {
+                                        if (displaySongs.isEmpty()) {
+                                            Toast.makeText(context, "No tracks to save yet", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            isSavingCopyToLibrary = true
+                                            scope.launch {
+                                                val res = repository.savePlaylistCopyToLibrary(effectiveTitle, displaySongs)
+                                                isSavingCopyToLibrary = false
+                                                res.onSuccess { saved ->
+                                                    Toast.makeText(context, "Added \"${saved.name}\" to library", Toast.LENGTH_SHORT).show()
+                                                }.onFailure {
+                                                    Toast.makeText(context, "Could not save playlist copy", Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        }
+                                    }
+                                    isOfflineBackup -> showCacheCapDialog = true
+                                    else -> {
+                                        if (displaySongs.isEmpty()) {
+                                            Toast.makeText(context, "No songs to download", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            Toast.makeText(context, "Downloading playlist...", Toast.LENGTH_SHORT).show()
+                                            scope.launch {
+                                                displaySongs.forEach { song ->
+                                                    if (!song.isDownloaded) {
+                                                        repository.downloadManager.downloadSong(song)
                                                     }
                                                 }
-                                            },
-                                            modifier = Modifier
-                                                .requiredSize(48.dp)
-                                                .clip(CircleShape)
-                                                .background(AlaktraSurface)
-                                                .border(1.dp, AlaktraBorder, CircleShape)
-                                                .testTag("playlist_download_all_button")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.DownloadForOffline,
-                                                contentDescription = stringResource(R.string.playlist_download_all),
-                                                tint = AlaktraMint,
-                                                modifier = Modifier.size(24.dp)
-                                            )
-                                        }
-                                    }
-
-                                    // Shuffle play button
-                                    IconButton(
-                                        onClick = {
-                                            if (displaySongs.isNotEmpty()) {
-                                                val ctx = PlaybackContext(
-                                                    uri = contextUri,
-                                                    type = ContextType.PLAYLIST,
-                                                    name = effectiveTitle,
-                                                    trackIds = displaySongs.map { it.id },
-                                                    tracks = displaySongs
-                                                )
-                                                audioController.playContext(ctx, startIndex = 0, autoShuffle = true)
                                             }
-                                        },
-                                        modifier = Modifier
-                                            .requiredSize(48.dp)
-                                            .clip(CircleShape)
-                                            .background(AlaktraSurface)
-                                            .border(1.dp, AlaktraBorder, CircleShape)
-                                            .testTag("playlist_shuffle_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Shuffle,
-                                            contentDescription = stringResource(R.string.playlist_shuffle),
-                                            tint = AlaktraTextSecondary,
-                                            modifier = Modifier.size(22.dp)
-                                        )
+                                        }
                                     }
                                 }
-
-                                Spacer(modifier = Modifier.width(12.dp))
-
-                                // Large Play button
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .requiredSize(56.dp)
-                                        .clip(CircleShape)
-                                        .background(Brush.linearGradient(listOf(AlaktraMint, AlaktraCyan)))
-                                        .clickable {
-                                            if (displaySongs.isNotEmpty()) {
-                                                val ctx = PlaybackContext(
-                                                    uri = contextUri,
-                                                    type = ContextType.PLAYLIST,
-                                                    name = effectiveTitle,
-                                                    trackIds = displaySongs.map { it.id },
-                                                    tracks = displaySongs
-                                                )
-                                                audioController.playContext(ctx, startIndex = 0, autoShuffle = false)
-                                            }
-                                        }
-                                        .testTag("playlist_play_all_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.PlayArrow,
-                                        contentDescription = stringResource(R.string.playlist_play_all),
-                                        tint = Color(0xFF041C12),
-                                        modifier = Modifier.size(34.dp)
+                            },
+                            middleLabel = when {
+                                isFusePlaylist -> "$fuseMatchScore% TASTE MATCH"
+                                isEditableNormalPlaylist -> "Add to playlist"
+                                else -> null
+                            },
+                            middleIcon = when {
+                                isFusePlaylist -> Icons.Default.AutoAwesome
+                                isEditableNormalPlaylist -> Icons.Default.Add
+                                else -> null
+                            },
+                            middleIconTint = AlaktraMint,
+                            isMiddleHighlighted = isFusePlaylist,
+                            middleTestTag = if (isFusePlaylist) "fuse_blend_story_button" else "playlist_add_tracks_button",
+                            onMiddleClick = {
+                                if (isFusePlaylist) {
+                                    showBlendStoryDialog = true
+                                } else if (isEditableNormalPlaylist) {
+                                    onNavigateToAddSongs()
+                                }
+                            },
+                            shuffleContentDescription = stringResource(R.string.playlist_shuffle),
+                            shuffleTestTag = "playlist_shuffle_button",
+                            onShuffleClick = {
+                                if (displaySongs.isNotEmpty()) {
+                                    val ctx = PlaybackContext(
+                                        uri = contextUri,
+                                        type = ContextType.PLAYLIST,
+                                        name = effectiveTitle,
+                                        trackIds = displaySongs.map { it.id },
+                                        tracks = displaySongs
                                     )
+                                    audioController.playContext(ctx, startIndex = 0, autoShuffle = true)
                                 }
                             }
-                        }
-                    }
-                }
-            }
+                        )
 
-            // Add Song Row (HIDDEN for Fuse and Daily Mix playlists since they are server-curated)
-            if (!isLikedPlaylist && !isDownloadedPlaylist && !isOfflineBackup && !isFusePlaylist && !isDailyPlaylist) {
-                item {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(onClick = onNavigateToAddSongs)
-                            .padding(horizontal = 20.dp, vertical = 10.dp)
-                            .testTag("playlist_add_tracks_row")
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(AlaktraSurface)
-                                .border(1.dp, AlaktraBorder, RoundedCornerShape(10.dp))
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = null,
-                                tint = AlaktraMint,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
+                        Spacer(modifier = Modifier.height(12.dp))
 
-                        Spacer(modifier = Modifier.width(14.dp))
-
-                        Text(
-                            text = "Add tracks to playlist",
-                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
-                            color = AlaktraTextPrimary
+                        // Row 3: Search bar on left | Play button on right
+                        PlaylistSearchAndPlayRow(
+                            searchQuery = searchQuery,
+                            onSearchQueryChange = { searchQuery = it },
+                            placeholder = "Search in $effectiveTitle",
+                            playContentDescription = stringResource(R.string.playlist_play_all),
+                            searchTestTag = "playlist_search_input",
+                            playTestTag = "playlist_play_all_button",
+                            onPlayClick = {
+                                val targetList = if (searchQuery.isNotBlank() && filteredSongs.isNotEmpty()) filteredSongs else displaySongs
+                                if (targetList.isNotEmpty()) {
+                                    val ctx = PlaybackContext(
+                                        uri = contextUri,
+                                        type = ContextType.PLAYLIST,
+                                        name = effectiveTitle,
+                                        trackIds = targetList.map { it.id },
+                                        tracks = targetList
+                                    )
+                                    audioController.playContext(ctx, startIndex = 0, autoShuffle = false)
+                                }
+                            }
                         )
                     }
                 }
@@ -687,12 +480,42 @@ fun PlaylistScreen(
                         }
                     }
                 }
+            } else if (filteredSongs.isEmpty()) {
+                item {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 40.dp, horizontal = 24.dp)
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = Icons.Default.SearchOff,
+                                contentDescription = null,
+                                tint = AlaktraTextMuted,
+                                modifier = Modifier.size(42.dp)
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = "No matching tracks",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = AlaktraTextPrimary
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Try another song title or artist name.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AlaktraTextSecondary
+                            )
+                        }
+                    }
+                }
             } else {
                 itemsIndexed(
-                    items = displaySongs,
+                    items = filteredSongs,
                     key = { _, song -> song.id },
                     contentType = { _, _ -> "song_row" }
-                ) { index, song ->
+                ) { _, song ->
                     val isCurrent = playbackState.currentSong?.id == song.id
                     SongItemRow(
                         song = song,
@@ -709,6 +532,7 @@ fun PlaylistScreen(
                             }
                         } else null,
                         onSongClick = {
+                            val realIndex = displaySongs.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
                             val ctx = PlaybackContext(
                                 uri = contextUri,
                                 type = ContextType.PLAYLIST,
@@ -716,7 +540,7 @@ fun PlaylistScreen(
                                 trackIds = displaySongs.map { it.id },
                                 tracks = displaySongs
                             )
-                            audioController.playContext(ctx, startIndex = index, autoShuffle = false)
+                            audioController.playContext(ctx, startIndex = realIndex, autoShuffle = false)
                         },
                         onLikeToggle = {
                             scope.launch {
@@ -816,6 +640,60 @@ fun PlaylistScreen(
                     "Song cache limit set to ${AudioCache.formatCapMb(applied)}",
                     Toast.LENGTH_SHORT
                 ).show()
+            }
+        )
+    }
+
+    if (showRenameDialog && isEditableNormalPlaylist) {
+        RenamePlaylistDialog(
+            initialName = effectiveTitle,
+            title = "Rename Playlist",
+            onDismiss = { showRenameDialog = false },
+            onConfirm = { newName ->
+                showRenameDialog = false
+                scope.launch {
+                    val updated = repository.renamePlaylist(playlistId, newName)
+                    renamedTitle = updated.name.ifBlank { newName }
+                    Toast.makeText(context, "Renamed to ${renamedTitle}", Toast.LENGTH_SHORT).show()
+                }
+            }
+        )
+    }
+
+    if (showDeleteConfirmDialog && isEditableNormalPlaylist) {
+        ConfirmPlaylistActionDialog(
+            title = "Delete Playlist?",
+            message = "Are you sure you want to delete \"$effectiveTitle\"?",
+            confirmLabel = "Delete",
+            onDismiss = { showDeleteConfirmDialog = false },
+            onConfirm = {
+                showDeleteConfirmDialog = false
+                scope.launch {
+                    repository.deletePlaylist(playlistId)
+                    Toast.makeText(context, "Deleted \"$effectiveTitle\"", Toast.LENGTH_SHORT).show()
+                    onBack()
+                }
+            }
+        )
+    }
+
+    if (showLeaveFuseConfirmDialog && isFusePlaylist) {
+        ConfirmPlaylistActionDialog(
+            title = "Leave Fuse?",
+            message = "Leave \"$effectiveTitle\"? It will be removed from your library.",
+            confirmLabel = "Leave Fuse",
+            onDismiss = { showLeaveFuseConfirmDialog = false },
+            onConfirm = {
+                showLeaveFuseConfirmDialog = false
+                scope.launch {
+                    val res = repository.leaveFusePlaylist(playlistId)
+                    if (res.isSuccess) {
+                        Toast.makeText(context, "Left Fuse playlist", Toast.LENGTH_SHORT).show()
+                        onBack()
+                    } else {
+                        Toast.makeText(context, "Could not leave Fuse playlist", Toast.LENGTH_SHORT).show()
+                    }
+                }
             }
         )
     }

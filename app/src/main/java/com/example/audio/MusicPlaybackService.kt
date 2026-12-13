@@ -65,6 +65,9 @@ class MusicPlaybackService : MediaSessionService() {
 
         // 1. Create notification channel for Android O+
         createNotificationChannel()
+        com.example.data.notifications.AppNotificationManager
+            .getInstance(applicationContext)
+            .setPlaybackServiceActive(true)
 
         // 2. Configure media notification provider with wall-clock time suppression
         try {
@@ -450,6 +453,9 @@ class MusicPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        com.example.data.notifications.AppNotificationManager
+            .getInstance(applicationContext)
+            .setPlaybackServiceActive(false)
         serviceScope.cancel()
         releaseLocks()
         mediaSession?.player?.removeListener(playerListener)

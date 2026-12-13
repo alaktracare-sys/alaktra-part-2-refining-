@@ -18,9 +18,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -32,15 +35,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.audio.AudioController
@@ -576,16 +583,29 @@ fun PlayerScreen(
                         }
 
                         Box {
-                            IconButton(
-                                onClick = { showMenu = true },
-                                modifier = Modifier.size(topActionSize)
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .clickable { showMenu = true }
+                                    .testTag("player_more_button")
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.MoreVert,
-                                    contentDescription = "More Options",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(topMoreIconSize)
-                                )
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(topActionSize.coerceAtLeast(38.dp))
+                                        .clip(CircleShape)
+                                        .background(AlaktraCard.copy(alpha = 0.78f))
+                                        .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.MoreVert,
+                                        contentDescription = "More Options",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(topMoreIconSize)
+                                    )
+                                }
                             }
 
                             PlayerOptionsMenu(
@@ -597,14 +617,7 @@ fun PlayerScreen(
                                 onToggleDownload = onToggleDownload,
                                 onAddToPlaylist = onAddToPlaylist,
                                 song = song,
-                                onOpenArtist = onOpenArtist,
-                                onOpenQueue = { showQueueSheet = true },
-                                onNavigateToEqualizer = onNavigateToEqualizer,
-                                isSleepTimerActive = isSleepTimerActive,
-                                isSleepTimerPaused = isSleepTimerPaused,
-                                sleepTimerSeconds = sleepTimerSeconds,
-                                stopAtEndOfTrack = stopAtEndOfTrack,
-                                onOpenSleepTimer = { showSleepTimerDialog = true }
+                                onNavigateToEqualizer = onNavigateToEqualizer
                             )
                         }
                     }
@@ -661,18 +674,31 @@ fun PlayerScreen(
                             )
                         }
 
-                        // 3-dot menu button at top right
+                        // Circular 3-dot menu button at top right
                         Box {
-                            IconButton(
-                                onClick = { showMenu = true },
-                                modifier = Modifier.size(topActionSize)
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .clickable { showMenu = true }
+                                    .testTag("player_more_button")
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.MoreVert,
-                                    contentDescription = "More Options",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(topMoreIconSize)
-                                )
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(topActionSize.coerceAtLeast(38.dp))
+                                        .clip(CircleShape)
+                                        .background(AlaktraCard.copy(alpha = 0.78f))
+                                        .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.MoreVert,
+                                        contentDescription = "More Options",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(topMoreIconSize)
+                                    )
+                                }
                             }
 
                             PlayerOptionsMenu(
@@ -684,14 +710,7 @@ fun PlayerScreen(
                                 onToggleDownload = onToggleDownload,
                                 onAddToPlaylist = onAddToPlaylist,
                                 song = song,
-                                onOpenArtist = onOpenArtist,
-                                onOpenQueue = { showQueueSheet = true },
-                                onNavigateToEqualizer = onNavigateToEqualizer,
-                                isSleepTimerActive = isSleepTimerActive,
-                                isSleepTimerPaused = isSleepTimerPaused,
-                                sleepTimerSeconds = sleepTimerSeconds,
-                                stopAtEndOfTrack = stopAtEndOfTrack,
-                                onOpenSleepTimer = { showSleepTimerDialog = true }
+                                onNavigateToEqualizer = onNavigateToEqualizer
                             )
                         }
                     }
@@ -1038,153 +1057,231 @@ fun PlayerScreen(
                     }
                 }
             }
+            val artistRows = remember(creditEntries) { creditEntries.chunked(2) }
 
-            AlertDialog(
+            Dialog(
                 onDismissRequest = { showCreditsDialog = false },
-                containerColor = AlaktraCard,
-                titleContentColor = AlaktraTextPrimary,
-                textContentColor = AlaktraTextSecondary,
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Person,
-                            contentDescription = null,
-                            tint = AlaktraMint,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Song Credits", fontWeight = FontWeight.Bold)
-                    }
-                },
-                text = {
+                properties = DialogProperties(usePlatformDefaultWidth = false)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = AlaktraCard,
+                    border = BorderStroke(1.dp, AlaktraBorder),
+                    tonalElevation = 8.dp,
+                    modifier = Modifier
+                        .fillMaxWidth(0.90f)
+                        .widthIn(max = 420.dp)
+                        .testTag("credits_dialog")
+                ) {
                     Column(
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 4.dp)
+                            .padding(horizontal = 18.dp, vertical = 18.dp)
                     ) {
-                        Column {
-                            Text(
-                                text = "Title",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.5f)
-                            )
-                            Text(
-                                text = song.title,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color.White
-                            )
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = "Artists",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.5f)
-                            )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth()
+                        // 1 & 2. Top-left circular back button + center-aligned CREDITS pellet
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Surface(
+                                onClick = { showCreditsDialog = false },
+                                shape = CircleShape,
+                                color = AlaktraSurface,
+                                border = BorderStroke(1.dp, AlaktraBorder),
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("credits_back_button")
                             ) {
-                                creditEntries.forEachIndexed { idx, credit ->
-                                    val isPrimary = credit.role.equals("primary", ignoreCase = true)
-                                    val avatarUrl = credit.avatarUrl.ifBlank {
-                                        resolveArtistAvatar(credit.id, credit.name)
-                                    }
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier
-                                            .heightIn(min = 48.dp)
-                                            .clip(CircleShape)
-                                            .background(AlaktraSurface)
-                                            .border(
-                                                width = 1.dp,
-                                                color = if (isPrimary) AlaktraMint.copy(alpha = 0.45f) else AlaktraBorder,
-                                                shape = CircleShape
-                                            )
-                                            .clickable {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.fillMaxSize()
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = "Back",
+                                        tint = AlaktraTextPrimary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = AlaktraSurface,
+                                border = BorderStroke(1.dp, AlaktraBorder),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 16.dp)
+                                ) {
+                                    Text(
+                                        text = "CREDITS",
+                                        color = AlaktraTextPrimary,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = 1.4.sp,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(18.dp))
+
+                        // 3. Bold all-caps TITLE label
+                        Text(
+                            text = "TITLE",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 1.sp
+                            ),
+                            color = AlaktraTextSecondary
+                        )
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        // 4. Real song title
+                        Text(
+                            text = song.title,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp
+                            ),
+                            color = AlaktraTextPrimary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        // 5. Bold all-caps ARTISTS label
+                        Text(
+                            text = "ARTISTS",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 1.sp
+                            ),
+                            color = AlaktraTextSecondary
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        // 6. Pressable artist profile pellets (2 in 1 row)
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 260.dp)
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            artistRows.forEachIndexed { rowIdx, rowCredits ->
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    rowCredits.forEachIndexed { colIdx, credit ->
+                                        val idx = rowIdx * 2 + colIdx
+                                        val isPrimary = credit.role.equals("primary", ignoreCase = true)
+                                        val avatarUrl = credit.avatarUrl.ifBlank {
+                                            resolveArtistAvatar(credit.id, credit.name)
+                                        }
+                                        Surface(
+                                            onClick = {
                                                 showCreditsDialog = false
                                                 onSelectArtistCredit(credit.id, credit.name)
-                                            }
-                                            .padding(start = 6.dp, end = 12.dp, top = 6.dp, bottom = 6.dp)
-                                            .testTag("credits_artist_pellet_${credit.id}_$idx")
-                                    ) {
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier
-                                                .size(34.dp)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    Brush.linearGradient(
-                                                        if (isPrimary) {
-                                                            listOf(AlaktraMint.copy(alpha = 0.35f), AlaktraCyan.copy(alpha = 0.25f))
-                                                        } else {
-                                                            listOf(AlaktraViolet.copy(alpha = 0.35f), AlaktraCyan.copy(alpha = 0.2f))
-                                                        }
-                                                    )
-                                                )
-                                        ) {
-                                            if (avatarUrl.isNotBlank()) {
-                                                AsyncImage(
-                                                    model = remember(avatarUrl) {
-                                                        ImageRequest.Builder(context)
-                                                            .data(avatarUrl)
-                                                            .crossfade(true)
-                                                            .build()
-                                                    },
-                                                    contentDescription = credit.name,
-                                                    contentScale = ContentScale.Crop,
-                                                    modifier = Modifier.fillMaxSize()
-                                                )
-                                            } else {
-                                                Text(
-                                                    text = credit.name.take(1).uppercase(Locale.getDefault()),
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    fontSize = 14.sp,
-                                                    color = Color.White
-                                                )
-                                            }
-                                        }
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = credit.name,
-                                            style = MaterialTheme.typography.bodyMedium.copy(
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontSize = 13.5.sp
+                                            },
+                                            shape = RoundedCornerShape(50),
+                                            color = AlaktraSurface,
+                                            border = BorderStroke(
+                                                width = 1.dp,
+                                                color = if (isPrimary) AlaktraMint.copy(alpha = 0.45f) else AlaktraBorder
                                             ),
-                                            color = Color.White,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.widthIn(max = 170.dp)
-                                        )
-                                        if (credit.isVerified) {
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Icon(
-                                                imageVector = Icons.Default.Verified,
-                                                contentDescription = "Verified",
-                                                tint = AlaktraCyan,
-                                                modifier = Modifier.size(14.dp)
-                                            )
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 48.dp)
+                                                .testTag("credits_artist_pellet_${credit.id}_$idx")
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(start = 7.dp, end = 10.dp, top = 7.dp, bottom = 7.dp)
+                                            ) {
+                                                Box(
+                                                    contentAlignment = Alignment.Center,
+                                                    modifier = Modifier
+                                                        .size(34.dp)
+                                                        .clip(CircleShape)
+                                                        .background(
+                                                            Brush.linearGradient(
+                                                                if (isPrimary) {
+                                                                    listOf(AlaktraMint.copy(alpha = 0.35f), AlaktraCyan.copy(alpha = 0.25f))
+                                                                } else {
+                                                                    listOf(AlaktraViolet.copy(alpha = 0.35f), AlaktraCyan.copy(alpha = 0.2f))
+                                                                }
+                                                            )
+                                                        )
+                                                ) {
+                                                    if (avatarUrl.isNotBlank()) {
+                                                        AsyncImage(
+                                                            model = remember(avatarUrl) {
+                                                                ImageRequest.Builder(context)
+                                                                    .data(avatarUrl)
+                                                                    .crossfade(true)
+                                                                    .build()
+                                                            },
+                                                            contentDescription = credit.name,
+                                                            contentScale = ContentScale.Crop,
+                                                            modifier = Modifier.fillMaxSize()
+                                                        )
+                                                    } else {
+                                                        Text(
+                                                            text = credit.name.take(1).uppercase(Locale.getDefault()),
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                            fontSize = 14.sp,
+                                                            color = AlaktraTextPrimary
+                                                        )
+                                                    }
+                                                }
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Text(
+                                                    text = credit.name,
+                                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        fontSize = 13.5.sp
+                                                    ),
+                                                    color = AlaktraTextPrimary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                if (credit.isVerified) {
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Icon(
+                                                        imageVector = Icons.Default.Verified,
+                                                        contentDescription = "Verified",
+                                                        tint = AlaktraCyan,
+                                                        modifier = Modifier.size(13.dp)
+                                                    )
+                                                }
+                                            }
                                         }
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                            contentDescription = "Open ${credit.name}",
-                                            tint = AlaktraTextSecondary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
+                                    }
+                                    if (rowCredits.size == 1) {
+                                        Spacer(modifier = Modifier.weight(1f))
                                     }
                                 }
                             }
                         }
                     }
-                },
-                confirmButton = {
-                    TextButton(onClick = { showCreditsDialog = false }) {
-                        Text("Close", color = AlaktraMint)
-                    }
                 }
-            )
+            }
         }
 
         // Layered Queue Modal Bottom Sheet (Spotify & Apple Music style)
@@ -1208,45 +1305,29 @@ private fun PlayerOptionsMenu(
     onToggleDownload: () -> Unit,
     onAddToPlaylist: () -> Unit,
     song: Song,
-    onOpenArtist: (Song) -> Unit,
-    onOpenQueue: () -> Unit,
-    onNavigateToEqualizer: () -> Unit,
-    isSleepTimerActive: Boolean,
-    isSleepTimerPaused: Boolean,
-    sleepTimerSeconds: Int?,
-    stopAtEndOfTrack: Boolean,
-    onOpenSleepTimer: () -> Unit
+    onNavigateToEqualizer: () -> Unit
 ) {
     val context = LocalContext.current
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
-        modifier = Modifier.background(AlaktraSurface)
+        offset = DpOffset(0.dp, 6.dp),
+        shape = RoundedCornerShape(22.dp),
+        containerColor = AlaktraCard,
+        border = BorderStroke(1.dp, AlaktraBorder),
+        shadowElevation = 12.dp,
+        modifier = Modifier
+            .widthIn(min = 216.dp)
+            .testTag("player_options_dropdown")
     ) {
         if (allowDownload) {
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        text = if (isDownloaded) "Remove download" else "Download",
-                        color = AlaktraTextPrimary
-                    )
-                },
-                leadingIcon = {
-                    if (downloadProgress != null) {
-                        CircularProgressIndicator(
-                            progress = { downloadProgress },
-                            color = AlaktraMint,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    } else {
-                        Icon(
-                            imageVector = if (isDownloaded) Icons.Default.CheckCircle else Icons.Default.Download,
-                            contentDescription = null,
-                            tint = if (isDownloaded) AlaktraMint else AlaktraTextPrimary
-                        )
-                    }
-                },
+            PlayerMenuOptionRow(
+                icon = if (isDownloaded) Icons.Default.CheckCircle else Icons.Default.Download,
+                label = if (isDownloaded) "Remove download" else "Download",
+                iconTint = if (isDownloaded) AlaktraMint else AlaktraTextPrimary,
+                isActive = isDownloaded,
+                progress = downloadProgress,
+                testTag = "player_menu_download",
                 onClick = {
                     onDismissRequest()
                     onToggleDownload()
@@ -1254,112 +1335,33 @@ private fun PlayerOptionsMenu(
             )
         }
 
-        DropdownMenuItem(
-            text = { Text("Add to playlist", color = AlaktraTextPrimary) },
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Default.PlaylistAdd,
-                    contentDescription = null,
-                    tint = AlaktraTextPrimary
-                )
-            },
+        PlayerMenuOptionRow(
+            icon = Icons.Default.PlaylistAdd,
+            label = "Add to playlist",
+            iconTint = AlaktraTextPrimary,
+            testTag = "player_menu_add_playlist",
             onClick = {
                 onDismissRequest()
                 onAddToPlaylist()
             }
         )
 
-        DropdownMenuItem(
-            text = {
-                Text(
-                    text = if (song.hasMultipleArtists) "View artists (${song.artists.size})" else "View artist",
-                    color = AlaktraTextPrimary
-                )
-            },
-            leadingIcon = {
-                Icon(
-                    imageVector = if (song.hasMultipleArtists) Icons.Default.Groups else Icons.Default.Person,
-                    contentDescription = null,
-                    tint = AlaktraCyan
-                )
-            },
-            onClick = {
-                onDismissRequest()
-                onOpenArtist(song)
-            }
-        )
-
-        DropdownMenuItem(
-            text = { Text("Queue", color = AlaktraTextPrimary) },
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Default.QueueMusic,
-                    contentDescription = null,
-                    tint = AlaktraTextPrimary
-                )
-            },
-            onClick = {
-                onDismissRequest()
-                onOpenQueue()
-            }
-        )
-
-        DropdownMenuItem(
-            text = { Text("Equalizer", color = AlaktraTextPrimary) },
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Default.GraphicEq,
-                    contentDescription = null,
-                    tint = AlaktraMint
-                )
-            },
+        PlayerMenuOptionRow(
+            icon = Icons.Default.GraphicEq,
+            label = "Equalizer",
+            iconTint = AlaktraMint,
+            testTag = "player_menu_equalizer",
             onClick = {
                 onDismissRequest()
                 onNavigateToEqualizer()
             }
         )
 
-        DropdownMenuItem(
-            text = {
-                val label = if ((isSleepTimerActive || isSleepTimerPaused) && sleepTimerSeconds != null) {
-                    val base = when {
-                        stopAtEndOfTrack -> "End of track"
-                        sleepTimerSeconds >= 3600 -> {
-                            val h = sleepTimerSeconds / 3600
-                            val m = (sleepTimerSeconds % 3600) / 60
-                            if (m > 0) "${h}h ${m}m" else "${h}h"
-                        }
-                        sleepTimerSeconds >= 60 -> "${(sleepTimerSeconds + 59) / 60}m"
-                        else -> "${sleepTimerSeconds}s"
-                    }
-                    if (isSleepTimerPaused) "Sleep timer (Paused • $base)" else "Sleep timer ($base)"
-                } else {
-                    "Sleep timer"
-                }
-                Text(label, color = AlaktraTextPrimary)
-            },
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Default.Timer,
-                    contentDescription = null,
-                    tint = if (isSleepTimerActive || isSleepTimerPaused) AlaktraMint else AlaktraTextPrimary
-                )
-            },
-            onClick = {
-                onDismissRequest()
-                onOpenSleepTimer()
-            }
-        )
-
-        DropdownMenuItem(
-            text = { Text("Share", color = AlaktraTextPrimary) },
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Default.Share,
-                    contentDescription = null,
-                    tint = AlaktraTextPrimary
-                )
-            },
+        PlayerMenuOptionRow(
+            icon = Icons.Default.Share,
+            label = "Share",
+            iconTint = AlaktraTextPrimary,
+            testTag = "player_menu_share",
             onClick = {
                 onDismissRequest()
                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
@@ -1371,6 +1373,67 @@ private fun PlayerOptionsMenu(
                 }
                 context.startActivity(Intent.createChooser(shareIntent, "Share song via"))
             }
+        )
+    }
+}
+
+@Composable
+private fun PlayerMenuOptionRow(
+    icon: ImageVector,
+    label: String,
+    iconTint: Color,
+    testTag: String,
+    isActive: Boolean = false,
+    progress: Float? = null,
+    onClick: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 7.dp)
+            .testTag(testTag)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(if (isActive) AlaktraMint.copy(alpha = 0.16f) else AlaktraSurface)
+                .border(
+                    width = 1.dp,
+                    color = if (isActive) AlaktraMint.copy(alpha = 0.45f) else AlaktraBorder,
+                    shape = CircleShape
+                )
+        ) {
+            if (progress != null) {
+                CircularProgressIndicator(
+                    progress = { progress },
+                    color = AlaktraMint,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(18.dp)
+                )
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.5.sp
+            ),
+            color = if (isActive) AlaktraMint else AlaktraTextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

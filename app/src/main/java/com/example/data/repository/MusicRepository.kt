@@ -395,6 +395,9 @@ class MusicRepository(private val context: Context) {
             apiInstance = buildApiService(cachedBaseUrl)
         }
         com.example.util.NetworkConnectionManager.onServerUrlChanged()
+        com.example.data.notifications.AppNotificationManager
+            .getInstance(context)
+            .onServerUrlChanged(authPreferences.getUser()?.id)
     }
 
     suspend fun testUrl(testBaseUrl: String): Boolean = withContext(Dispatchers.IO) {
@@ -1154,18 +1157,19 @@ class MusicRepository(private val context: Context) {
 
     suspend fun getPlaylists(forceRefresh: Boolean = false): List<Playlist> = withContext(Dispatchers.IO) {
         val userId = getEffectiveUserId()
+        val leftFuseIds = authPreferences.getLeftFusePlaylistIds(userId)
         if (!forceRefresh) {
             val inMemory = apiCacheManager.getUserPlaylists(userId)
             if (inMemory != null) {
-                return@withContext inMemory.filter { !FuseCodeCodec.isPendingMarker(it.name) }
+                return@withContext inMemory.filter { !FuseCodeCodec.isPendingMarker(it.name) && !(it.isFuse && it.id in leftFuseIds) }
             }
         }
 
         val localEntities = playlistDao.getUserPlaylists(userId)
         val localPlaylistById = localEntities.associate { it.id to it.toPlaylist() }
         val localPlaylists = localEntities
-            .filter { !FuseCodeCodec.isPendingMarker(it.name) }
             .map { it.toPlaylist() }
+            .filter { !FuseCodeCodec.isPendingMarker(it.name) && !(it.isFuse && it.id in leftFuseIds) }
 
         val pendingDeletedIds = authPreferences.getOfflineQueue()
             .filter { it.optString("type") == "delete_playlist" }
@@ -1202,8 +1206,10 @@ class MusicRepository(private val context: Context) {
                 }
 
                 val userPlaylists = rawBody.filter {
+                    val isFuseItem = it.isFuse != 0 || it.editable == false || FuseCodeCodec.isFusePlaylistName(it.name ?: "")
                     it.isSystem == 0 &&
                         (it.isFuse != 0 || !pendingDeletedIds.contains(it.id)) &&
+                        !(isFuseItem && it.id in leftFuseIds) &&
                         !FuseCodeCodec.isPendingMarker(it.name)
                 }
                 val entities = userPlaylists.map { p ->
@@ -1255,14 +1261,15 @@ class MusicRepository(private val context: Context) {
 
     suspend fun getCachedPlaylists(): List<Playlist> = withContext(Dispatchers.IO) {
         val userId = getEffectiveUserId()
+        val leftFuseIds = authPreferences.getLeftFusePlaylistIds(userId)
         val inMemory = apiCacheManager.getUserPlaylists(userId)
         if (inMemory != null && inMemory.isNotEmpty()) {
-            return@withContext inMemory.filter { !FuseCodeCodec.isPendingMarker(it.name) }
+            return@withContext inMemory.filter { !FuseCodeCodec.isPendingMarker(it.name) && !(it.isFuse && it.id in leftFuseIds) }
         }
         val localEntities = playlistDao.getUserPlaylists(userId)
         val mapped = localEntities
-            .filter { !FuseCodeCodec.isPendingMarker(it.name) }
             .map { it.toPlaylist() }
+            .filter { !FuseCodeCodec.isPendingMarker(it.name) && !(it.isFuse && it.id in leftFuseIds) }
         if (mapped.isNotEmpty()) {
             apiCacheManager.putUserPlaylists(userId, mapped)
         }
@@ -1599,6 +1606,90 @@ class MusicRepository(private val context: Context) {
             put("timestamp", System.currentTimeMillis())
         }
         authPreferences.addOfflineAction(action)
+    }
+
+    suspend fun savePlaylistCopyToLibrary(baseName: String, songs: List<Song>): Result<Playlist> = withContext(Dispatchers.IO) {
+        try {
+            val userId = getEffectiveUserId()
+            val cleanBase = baseName.trim().ifBlank { "Playlist" }
+            val existingNames = buildSet {
+                getCachedPlaylists().forEach { add(it.name.trim().lowercase(java.util.Locale.ROOT)) }
+                playlistDao.getUserPlaylists(userId).forEach { add(it.name.trim().lowercase(java.util.Locale.ROOT)) }
+            }
+            var counter = 1
+            var copyName = "$cleanBase ($counter)"
+            while (copyName.lowercase(java.util.Locale.ROOT) in existingNames) {
+                counter++
+                copyName = "$cleanBase ($counter)"
+            }
+
+            val created = createPlaylist(copyName)
+            val uniqueSongs = songs.distinctBy { it.id }
+            if (uniqueSongs.isNotEmpty()) {
+                val likedIds = authPreferences.getLikedSongIds()
+                songDao.insertCachedSongs(uniqueSongs.map { SongEntity.fromSong(it, likedIds.contains(it.id)) })
+                playlistDao.setPlaylistSongs(
+                    created.id,
+                    uniqueSongs.map { SongEntity.fromSong(it, likedIds.contains(it.id)) }
+                )
+                apiCacheManager.putPlaylistSongs(created.id, uniqueSongs)
+
+                val isOnline = com.example.util.NetworkMonitor.isOnline(context)
+                uniqueSongs.forEach { song ->
+                    if (isOnline && created.id > 0) {
+                        var synced = false
+                        try {
+                            val resp = api.addSongToPlaylist(playlistId = created.id, songId = song.id)
+                            synced = resp.isSuccessful
+                        } catch (_: Exception) {}
+                        if (!synced) {
+                            val action = JSONObject().apply {
+                                put("type", "add_song")
+                                put("playlistId", created.id)
+                                put("songId", song.id)
+                                put("timestamp", System.currentTimeMillis())
+                            }
+                            authPreferences.addOfflineAction(action)
+                        }
+                    } else {
+                        val action = JSONObject().apply {
+                            put("type", "add_song")
+                            put("playlistId", created.id)
+                            put("songId", song.id)
+                            put("timestamp", System.currentTimeMillis())
+                        }
+                        authPreferences.addOfflineAction(action)
+                    }
+                }
+            }
+
+            val finalPl = created.copy(songCount = uniqueSongs.size, isFuse = false)
+            playlistDao.insertPlaylist(PlaylistEntity.fromPlaylist(finalPl, userId = userId, isSystem = false))
+            apiCacheManager.invalidateUserPlaylists(userId)
+            Result.success(finalPl)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun leaveFusePlaylist(playlistId: Int): Result<Boolean> = withContext(Dispatchers.IO) {
+        try {
+            val userId = getEffectiveUserId()
+            authPreferences.markFusePlaylistLeft(userId, playlistId)
+            apiCacheManager.invalidateUserPlaylists(userId)
+            apiCacheManager.invalidatePlaylistSongs(playlistId)
+            fuseContributorsCache.remove(playlistId)
+            playlistDao.deletePlaylist(playlistId)
+
+            if (playlistId > 0 && com.example.util.NetworkMonitor.isOnline(context)) {
+                try {
+                    api.leaveFuse(playlistId = playlistId, userId = userId)
+                } catch (_: Exception) {}
+            }
+            Result.success(true)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
     }
 
     suspend fun getPlaylistSongs(playlistId: Int, forceRefresh: Boolean = false): List<Song> = withContext(Dispatchers.IO) {
@@ -3756,10 +3847,11 @@ class MusicRepository(private val context: Context) {
                 markServerReachable()
                 markOnlineSyncSucceeded()
                 val list = resp.body()!!.clubs.map { dto ->
+                    val resolvedName = authPreferences.getClubNameOverride(dto.clubId) ?: dto.name
                     com.example.model.ClubPlaylistSummary(
                         clubId = dto.clubId,
                         code = dto.code,
-                        name = dto.name,
+                        name = resolvedName,
                         ownerUserId = dto.ownerUserId,
                         ownerUsername = dto.ownerUsername,
                         isOwner = dto.isOwner,
@@ -3810,10 +3902,11 @@ class MusicRepository(private val context: Context) {
                         isOwner = mDto.isOwner
                     )
                 }
+                val resolvedName = authPreferences.getClubNameOverride(b.clubId) ?: b.name
                 val details = com.example.model.ClubPlaylistDetails(
                     clubId = b.clubId,
                     code = b.code,
-                    name = b.name,
+                    name = resolvedName,
                     ownerUserId = b.ownerUserId,
                     ownerUsername = b.ownerUsername,
                     isOwner = b.isOwner,
@@ -3858,14 +3951,56 @@ class MusicRepository(private val context: Context) {
         }
     }
 
+    suspend fun renameClub(clubId: Int, newName: String): Result<String> = withContext(Dispatchers.IO) {
+        try {
+            val user = authPreferences.getUser() ?: return@withContext Result.failure(Exception("Please sign in with your account"))
+            val trimmed = newName.trim().ifBlank { return@withContext Result.failure(Exception("Playlist name cannot be empty")) }
+            val resp = api.renameClub(clubId = clubId, userId = user.id, name = trimmed)
+            when {
+                resp.isSuccessful -> {
+                    authPreferences.clearClubNameOverride(clubId)
+                    cachedMyClubsList = cachedMyClubsList?.map { if (it.clubId == clubId) it.copy(name = trimmed) else it }
+                    Result.success(trimmed)
+                }
+                resp.code() == 404 || resp.code() == 405 -> {
+                    authPreferences.setClubNameOverride(clubId, trimmed)
+                    cachedMyClubsList = cachedMyClubsList?.map { if (it.clubId == clubId) it.copy(name = trimmed) else it }
+                    Result.success(trimmed)
+                }
+                else -> Result.failure(Exception(parseErrorMessage(resp.errorBody()?.string()) ?: "Could not rename collaborative playlist"))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun leaveClub(clubId: Int): Result<Boolean> = withContext(Dispatchers.IO) {
         try {
             val user = authPreferences.getUser() ?: return@withContext Result.failure(Exception("Please sign in with your account"))
             val resp = api.leaveClub(clubId = clubId, userId = user.id)
             if (resp.isSuccessful) {
+                cachedMyClubsList = cachedMyClubsList?.filterNot { it.clubId == clubId }
+                authPreferences.clearClubNameOverride(clubId)
                 Result.success(true)
             } else {
                 Result.failure(Exception("Failed to leave playlist"))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun removeClubMember(clubId: Int, targetUserId: Int): Result<Boolean> = withContext(Dispatchers.IO) {
+        try {
+            val user = authPreferences.getUser() ?: return@withContext Result.failure(Exception("Please sign in with your account"))
+            if (targetUserId == user.id) {
+                return@withContext Result.failure(Exception("Cannot remove yourself here"))
+            }
+            val resp = api.leaveClub(clubId = clubId, userId = targetUserId)
+            if (resp.isSuccessful) {
+                Result.success(true)
+            } else {
+                Result.failure(Exception("Failed to remove collaborator"))
             }
         } catch (e: Exception) {
             Result.failure(e)
@@ -3877,6 +4012,8 @@ class MusicRepository(private val context: Context) {
             val user = authPreferences.getUser() ?: return@withContext Result.failure(Exception("Please sign in with your account"))
             val resp = api.deleteClub(clubId = clubId, userId = user.id)
             if (resp.isSuccessful) {
+                cachedMyClubsList = cachedMyClubsList?.filterNot { it.clubId == clubId }
+                authPreferences.clearClubNameOverride(clubId)
                 Result.success(true)
             } else {
                 Result.failure(Exception("Failed to delete collaborative playlist"))
@@ -3891,7 +4028,7 @@ class MusicRepository(private val context: Context) {
         token: String,
         deviceInfo: String?,
         clearUser: Boolean = false
-    ) = withContext(Dispatchers.IO) {
+    ): Boolean = withContext(Dispatchers.IO) {
         try {
             val req = com.example.data.remote.RegisterTokenRequestDto(
                 userId = if (clearUser) null else (userId ?: authPreferences.getUser()?.id),
@@ -3899,15 +4036,17 @@ class MusicRepository(private val context: Context) {
                 deviceInfo = deviceInfo,
                 clearUser = clearUser
             )
-            api.registerDeviceToken(req)
+            val resp = api.registerDeviceToken(req)
+            resp.isSuccessful
         } catch (e: Exception) {
             android.util.Log.w("MusicRepository", "registerDeviceToken failed: ${e.message}")
+            false
         }
     }
 
     suspend fun getNotificationHistory(userId: Int? = null): List<com.example.data.remote.NotificationDto> = withContext(Dispatchers.IO) {
         try {
-            val targetUserId = userId ?: authPreferences.getUser()?.id
+            val targetUserId = userId ?: authPreferences.getUser()?.id ?: return@withContext emptyList()
             api.getNotificationHistory(targetUserId)
         } catch (_: Exception) {
             emptyList()

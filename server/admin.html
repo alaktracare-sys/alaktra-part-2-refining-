@@ -1488,10 +1488,14 @@ function buildNotificationsPage() {
         body: { title, message, recipient_type, target_user_ids, target_usernames }
       });
       if (res.fcm_enabled) {
-        if (recipient_type === 'selected') {
-          toast(`Push delivered to ${res.fcm_sent || 0} device(s) for ${target_usernames.map(u => '@' + u).join(', ')}!`);
+        if ((res.fcm_sent || 0) === 0 && (res.fcm_failed || 0) > 0) {
+          toast(`FCM failed for ${res.fcm_failed} device(s): ${res.fcm_error || 'Check Logs'}`, 'err');
+        } else if ((res.fcm_sent || 0) === 0) {
+          toast(`Saved to history, but 0 registered FCM devices matched (${res.fcm_error || 'open app once on target phone'})`, 'err');
+        } else if (recipient_type === 'selected') {
+          toast(`Push delivered to ${res.fcm_sent} device(s) for ${target_usernames.map(u => '@' + u).join(', ')}!`);
         } else {
-          toast(`Broadcast pushed via FCM to ${res.fcm_sent || 0} device(s)!`);
+          toast(`Broadcast pushed via FCM to ${res.fcm_sent} device(s)!`);
         }
       } else {
         toast(`Saved to history only — ${res.fcm_error || 'FCM not configured'}`, 'err');
@@ -1535,14 +1539,20 @@ async function loadNotificationsData() {
       wrap.innerHTML = '<div class="empty">No notifications sent yet.</div>';
       return;
     }
-    let html = '<table><thead><tr><th>Title</th><th>Message</th><th>Recipients</th><th>Sent At</th></tr></thead><tbody>';
+    let html = '<table><thead><tr><th>Title</th><th>Message</th><th>Recipients</th><th>Status</th><th>Sent At</th></tr></thead><tbody>';
     for (const item of list) {
-      let recBadge = `<span class="pill up">📢 All (${num(item.sent_count)} devices)</span>`;
+      let recBadge = `<span class="pill up">📢 All</span>`;
       if (item.recipient_type === 'selected') {
         const names = item.target_usernames ? item.target_usernames.split(',').map(s => '@' + s.trim()).join(', ') : 'Selected User(s)';
         recBadge = `<span class="pill up" title="${esc(names)}">👤 ${esc(names)}</span>`;
       }
-      html += `<tr><td><b>${esc(item.title)}</b></td><td>${esc(item.message)}</td><td>${recBadge}</td><td>${ago(item.created_at)}</td></tr>`;
+      const totalUsers = Number(item.target_user_count || 0);
+      const deliveredUsers = Number(item.delivered_count || 0);
+      const isDelivered = Boolean(item.is_delivered);
+      const statusBadge = isDelivered
+        ? `<span class="pill up" title="Delivered to all intended recipients">✓ Delivered${totalUsers > 0 ? ` (${num(deliveredUsers)}/${num(totalUsers)})` : ''}</span>`
+        : `<span class="pill" style="color:#f59e0b;border-color:rgba(245,158,11,.35);background:rgba(245,158,11,.10)">⏳ Pending (${num(deliveredUsers)}/${num(totalUsers)})</span>`;
+      html += `<tr><td><b>${esc(item.title)}</b></td><td>${esc(item.message)}</td><td>${recBadge}</td><td>${statusBadge}</td><td>${ago(item.created_at)}</td></tr>`;
     }
     html += '</tbody></table>';
     wrap.innerHTML = html;

@@ -287,6 +287,10 @@ def _init_db_schema(conn):
             target_user_ids TEXT DEFAULT NULL,
             target_usernames TEXT DEFAULT NULL,
             sent_count INTEGER DEFAULT 0,
+            target_user_count INTEGER DEFAULT 0,
+            delivered_count INTEGER DEFAULT 0,
+            is_delivered INTEGER DEFAULT 0,
+            delivered_at TEXT DEFAULT NULL,
             created_at TEXT DEFAULT (datetime('now'))
         )
     """)
@@ -298,6 +302,54 @@ def _init_db_schema(conn):
         cursor.execute("ALTER TABLE sent_notifications ADD COLUMN target_usernames TEXT DEFAULT NULL")
     except Exception:
         pass
+    try:
+        cursor.execute("ALTER TABLE sent_notifications ADD COLUMN target_user_count INTEGER DEFAULT 0")
+    except Exception:
+        pass
+    try:
+        cursor.execute("ALTER TABLE sent_notifications ADD COLUMN delivered_count INTEGER DEFAULT 0")
+    except Exception:
+        pass
+    added_is_delivered = False
+    try:
+        cursor.execute("ALTER TABLE sent_notifications ADD COLUMN is_delivered INTEGER DEFAULT 0")
+        added_is_delivered = True
+    except Exception:
+        pass
+    try:
+        cursor.execute("ALTER TABLE sent_notifications ADD COLUMN delivered_at TEXT DEFAULT NULL")
+    except Exception:
+        pass
+
+    # Legacy pre-migration notifications have no per-user delivery rows; mark them delivered once
+    # so old historical alerts are never re-sent after upgrading.
+    if added_is_delivered:
+        cursor.execute("""
+            UPDATE sent_notifications
+            SET is_delivered = 1,
+                delivered_at = COALESCE(created_at, datetime('now'))
+            WHERE COALESCE(is_delivered, 0) = 0
+        """)
+
+    # Per-User Notification Delivery Receipts
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS notification_deliveries (
+            notification_id INTEGER NOT NULL,
+            user_id INTEGER NOT NULL,
+            delivered_at TEXT DEFAULT NULL,
+            PRIMARY KEY (notification_id, user_id),
+            FOREIGN KEY (notification_id) REFERENCES sent_notifications(id) ON DELETE CASCADE,
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        )
+    """)
+    cursor.execute(
+        "CREATE INDEX IF NOT EXISTS idx_notif_deliveries_user_pending "
+        "ON notification_deliveries(user_id, delivered_at)"
+    )
+    cursor.execute(
+        "CREATE INDEX IF NOT EXISTS idx_notif_deliveries_notif_pending "
+        "ON notification_deliveries(notification_id, delivered_at)"
+    )
 
     # Multi-Artist Song Allotment Table ('primary' vs 'featured')
     cursor.execute("""

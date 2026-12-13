@@ -1534,7 +1534,14 @@ def request_delete(ctx: Ctx):
 def list_notifications(ctx: Ctx) -> list:
     with closing(db()) as c:
         cur = c.cursor()
-        cur.execute("SELECT id, title, message, recipient_type, target_user_ids, target_usernames, sent_count, created_at FROM sent_notifications ORDER BY id DESC LIMIT 50")
+        cur.execute("""
+            SELECT n.id, n.title, n.message, n.recipient_type, n.target_user_ids, n.target_usernames,
+                   n.sent_count, n.target_user_count, n.delivered_count,
+                   COALESCE(n.is_delivered, 0) AS is_delivered, n.delivered_at, n.created_at
+            FROM sent_notifications n
+            ORDER BY n.id DESC
+            LIMIT 50
+        """)
         rows = cur.fetchall()
         return [dict(r) for r in rows]
 
@@ -1586,24 +1593,40 @@ def api_send_notification(ctx: Ctx) -> dict:
     with closing(db()) as c:
         cur = c.cursor()
         if recipient_type == "selected" and target_user_ids_list:
-            placeholders = ",".join("?" for _ in target_user_ids_list)
-            cur.execute(f"SELECT COUNT(*) AS c FROM user_device_tokens WHERE user_id IN ({placeholders})", target_user_ids_list)
+            unique_selected = sorted(set(target_user_ids_list))
+            placeholders = ",".join("?" for _ in unique_selected)
+            user_rows = cur.execute(
+                f"SELECT id FROM users WHERE id IN ({placeholders})",
+                unique_selected,
+            ).fetchall()
+            intended_user_ids = [int(r["id"]) for r in user_rows]
+            cur.execute(f"SELECT COUNT(*) AS c FROM user_device_tokens WHERE user_id IN ({placeholders})", unique_selected)
             row = cur.fetchone()
             token_count = row["c"] if row else 0
-            sent_count = token_count if token_count > 0 else len(target_user_ids_list)
+            sent_count = token_count if token_count > 0 else len(intended_user_ids)
         else:
             recipient_type = "all"
+            user_rows = cur.execute("SELECT id FROM users ORDER BY id ASC").fetchall()
+            intended_user_ids = [int(r["id"]) for r in user_rows]
             cur.execute("SELECT COUNT(*) AS c FROM user_device_tokens")
             row = cur.fetchone()
             sent_count = row["c"] if row else 0
 
+        target_user_count = len(intended_user_ids)
+        initial_delivered = 1 if target_user_count == 0 else 0
+
         cur.execute(
             """INSERT INTO sent_notifications
-               (title, message, recipient_type, target_user_ids, target_usernames, sent_count)
-               VALUES (?, ?, ?, ?, ?, ?)""",
-            (title, message, recipient_type, target_user_ids_str, target_usernames_str, sent_count)
+               (title, message, recipient_type, target_user_ids, target_usernames, sent_count, target_user_count, delivered_count, is_delivered, delivered_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, CASE WHEN ? = 1 THEN datetime('now') ELSE NULL END)""",
+            (title, message, recipient_type, target_user_ids_str, target_usernames_str, sent_count, target_user_count, initial_delivered, initial_delivered)
         )
         notif_id = int(cur.lastrowid)
+        for uid in intended_user_ids:
+            cur.execute(
+                "INSERT OR IGNORE INTO notification_deliveries (notification_id, user_id, delivered_at) VALUES (?, ?, NULL)",
+                (notif_id, uid),
+            )
         c.commit()
 
         fcm_res = fcm_push.send_fcm_push(
@@ -1611,13 +1634,28 @@ def api_send_notification(ctx: Ctx) -> dict:
             title=title,
             message=message,
             recipient_type=recipient_type,
-            target_user_ids=target_user_ids_list,
+            target_user_ids=intended_user_ids,
             notification_id=notif_id,
         )
         if fcm_res["fcm_enabled"] and fcm_res["fcm_sent"] > 0:
             sent_count = fcm_res["fcm_sent"]
-            cur.execute("UPDATE sent_notifications SET sent_count = ? WHERE id = ?", (sent_count, notif_id))
-            c.commit()
+
+        cur.execute(
+            """UPDATE notification_deliveries
+               SET delivered_at = COALESCE(delivered_at, datetime('now'))
+               WHERE notification_id = ?""",
+            (notif_id,),
+        )
+        cur.execute(
+            """UPDATE sent_notifications
+               SET sent_count = ?,
+                   delivered_count = ?,
+                   is_delivered = 1,
+                   delivered_at = COALESCE(delivered_at, datetime('now'))
+               WHERE id = ?""",
+            (sent_count, target_user_count, notif_id),
+        )
+        c.commit()
 
         desc = (
             f"Targeted: '{title}' to user(s): {target_usernames_str}"
@@ -1625,15 +1663,17 @@ def api_send_notification(ctx: Ctx) -> dict:
             else f"Broadcast: '{title}'"
         )
         if fcm_res["fcm_enabled"]:
+            err_part = f" | err={fcm_res['fcm_error']}" if fcm_res.get("fcm_error") else ""
+            lvl = "warn" if (fcm_res.get("fcm_failed", 0) > 0 or fcm_res.get("fcm_sent", 0) == 0) else "info"
             add_log(
                 "admin",
-                f"Push notification sent ({desc}) -> FCM delivered: {fcm_res['fcm_sent']}, failed: {fcm_res['fcm_failed']}",
-                "info",
+                f"Push notification sent ({desc}) -> targets: {fcm_res.get('fcm_target_tokens', 0)}, FCM delivered: {fcm_res['fcm_sent']}, failed: {fcm_res['fcm_failed']}{err_part}",
+                lvl,
             )
         else:
             add_log(
                 "admin",
-                f"Notification saved to DB only ({desc}) — FCM inactive: {fcm_res['fcm_error']}",
+                f"Notification marked delivered ({desc}) — FCM inactive: {fcm_res['fcm_error']}",
                 "warn",
             )
 

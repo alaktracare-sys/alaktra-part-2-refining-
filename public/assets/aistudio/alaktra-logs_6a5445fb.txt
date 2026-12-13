@@ -1,0 +1,109 @@
+14:25:56 [info] admin: Admin console listening on 0.0.0.0:8080
+14:25:56 [info] admin: Starting Cloudflare tunnel (alaktra) for admin & API routing
+14:25:57 [info] tunnel: 2026-12-04T08:55:57Z INF Starting tunnel tunnelID=d0c04dae-2a76-44da-a966-0de86eaac1ef
+14:25:57 [info] tunnel: 2026-12-04T08:55:57Z INF Version 2026.10.1 (Checksum 3bfc539f45d2620c71debb7a86be0efa737ed5ccbad9eb85c787116900e5c586)
+14:25:57 [info] tunnel: 2026-12-04T08:55:57Z INF GOOS: linux, GOVersion: go1.27.2, GoArch: amd64
+14:25:57 [info] tunnel: 2026-12-04T08:55:57Z INF Settings: map[cred-file:/home/kali/.cloudflared/d0c04dae-2a76-44da-a966-0de86eaac1ef.json credentials-file:/home/kali/.cloudflared/d0c04dae-2a76-44da-a966-0de86eaac1ef.json]
+14:25:57 [info] tunnel: 2026-12-04T08:55:57Z INF Environmental variables map[CF_TUNNEL_NAME:alaktra]
+14:25:57 [info] tunnel: 2026-12-04T08:55:57Z INF cloudflared will not automatically update if installed by a package manager.
+14:25:57 [info] tunnel: 2026-12-04T08:55:57Z INF Generated Connector ID: 6f9eb841-1ce1-422c-a62c-5f59a8fc675b
+14:25:57 [info] tunnel: 2026-12-04T08:55:57Z INF Initial protocol quic
+14:25:57 [info] tunnel: 2026-12-04T08:55:57Z INF ICMP proxy will use 192.168.43.60 as source for IPv4
+14:25:57 [info] tunnel: 2026-12-04T08:55:57Z INF ICMP proxy will use 2401:4900:810a:8b94:87b0:6b4f:f969:7d19 in zone wlan0 as source for IPv6
+14:25:57 [info] tunnel: 2026-12-04T08:55:57Z INF ICMP proxy will use 192.168.43.60 as source for IPv4
+14:25:57 [info] tunnel: 2026-12-04T08:55:57Z INF ICMP proxy will use 2401:4900:810a:8b94:87b0:6b4f:f969:7d19 in zone wlan0 as source for IPv6
+14:25:57 [info] tunnel: 2026-12-04T08:55:57Z INF Starting metrics server on 127.0.0.1:20241/metrics
+14:25:57 [info] tunnel: 2026-12-04T08:55:57Z INF Tunnel connection curve preferences: [X25519MLKEM768 CurveID(65074) CurveP256] connIndex=0 event=0 ip=2606:4700:a8::2
+14:25:57 [info] tunnel: 2026-12-04T08:55:57Z INF +-------------------------------------------------------------------------------------+
+14:25:57 [info] tunnel: 2026-12-04T08:55:57Z INF |                               CONNECTIVITY PRE-CHECKS                               |
+14:25:57 [info] tunnel: 2026-12-04T08:55:57Z INF +-------------------------------------------------------------------------------------+
+14:25:57 [info] tunnel: 2026-12-04T08:55:57Z INF |  COMPONENT         TARGET                     STATUS  DETAILS                       |
+14:25:57 [info] tunnel: 2026-12-04T08:55:57Z INF |  DNS Resolution    region1.v2.argotunnel.com  PASS    DNS Resolved successfully     |
+14:25:57 [info] tunnel: 2026-12-04T08:55:57Z INF |  DNS Resolution    region2.v2.argotunnel.com  PASS    DNS Resolved successfully     |
+14:25:57 [info] tunnel: 2026-12-04T08:55:57Z INF |  UDP Connectivity  region1.v2.argotunnel.com  PASS    QUIC connection successful    |
+14:25:57 [info] tunnel: 2026-12-04T08:55:57Z INF |  UDP Connectivity  region2.v2.argotunnel.com  PASS    QUIC connection successful    |
+14:25:57 [info] tunnel: 2026-12-04T08:55:57Z INF |  TCP Connectivity  region1.v2.argotunnel.com  PASS    HTTP/2 connection successful  |
+14:25:57 [info] tunnel: 2026-12-04T08:55:57Z INF |  TCP Connectivity  region2.v2.argotunnel.com  PASS    HTTP/2 connection successful  |
+14:25:57 [info] tunnel: 2026-12-04T08:55:57Z INF |  Cloudflare API    api.cloudflare.com:443     PASS    API is reachable              |
+14:25:57 [info] tunnel: 2026-12-04T08:55:57Z INF |                                                                                     |
+14:25:57 [info] tunnel: 2026-12-04T08:55:57Z INF |  SUMMARY: Environment is healthy. cloudflared will use 'quic' as primary protocol.  |
+14:25:57 [info] tunnel: 2026-12-04T08:55:57Z INF +-------------------------------------------------------------------------------------+
+14:25:57 [info] tunnel: 2026-12-04T08:55:57Z INF precheck component="DNS Resolution" details="DNS Resolved successfully" run_id=2485c957-2148-4156-87c2-2388555d1d04 status=pass target=region1.v2.argotunnel.com
+14:25:57 [info] tunnel: 2026-12-04T08:55:57Z INF precheck component="DNS Resolution" details="DNS Resolved successfully" run_id=2485c957-2148-4156-87c2-2388555d1d04 status=pass target=region2.v2.argotunnel.com
+14:25:57 [info] tunnel: 2026-12-04T08:55:57Z INF precheck component="UDP Connectivity" details="QUIC connection successful" run_id=2485c957-2148-4156-87c2-2388555d1d04 status=pass target=region1.v2.argotunnel.com
+14:25:57 [info] tunnel: 2026-12-04T08:55:57Z INF precheck component="UDP Connectivity" details="QUIC connection successful" run_id=2485c957-2148-4156-87c2-2388555d1d04 status=pass target=region2.v2.argotunnel.com
+14:25:57 [info] tunnel: 2026-12-04T08:55:57Z INF precheck component="TCP Connectivity" details="HTTP/2 connection successful" run_id=2485c957-2148-4156-87c2-2388555d1d04 status=pass target=region1.v2.argotunnel.com
+14:25:57 [info] tunnel: 2026-12-04T08:55:57Z INF precheck component="TCP Connectivity" details="HTTP/2 connection successful" run_id=2485c957-2148-4156-87c2-2388555d1d04 status=pass target=region2.v2.argotunnel.com
+14:25:57 [info] tunnel: 2026-12-04T08:55:57Z INF precheck component="Cloudflare API" details="API is reachable" run_id=2485c957-2148-4156-87c2-2388555d1d04 status=pass target=api.cloudflare.com:443
+14:25:57 [info] tunnel: 2026-12-04T08:55:57Z INF precheck complete hard_fail=false run_id=2485c957-2148-4156-87c2-2388555d1d04 suggested_protocol=quic
+14:25:58 [info] tunnel: 2026-12-04T08:55:58Z INF Registered tunnel connection connIndex=0 connection=efcc33b9-9a71-4f88-bb11-70b9b4f56bdb event=0 ip=2606:4700:a8::2 location=del06 protocol=quic
+14:25:58 [info] tunnel: 2026-12-04T08:55:58Z INF Tunnel connection curve preferences: [X25519MLKEM768 CurveID(65074) CurveP256] connIndex=1 event=0 ip=2606:4700:a0::2
+14:25:58 [info] tunnel: 2026-12-04T08:55:58Z INF Registered tunnel connection connIndex=1 connection=d6c49377-e47a-4280-a9f4-093f46021088 event=0 ip=2606:4700:a0::2 location=del01 protocol=quic
+14:25:59 [info] tunnel: 2026-12-04T08:55:59Z INF Tunnel connection curve preferences: [X25519MLKEM768 CurveID(65074) CurveP256] connIndex=2 event=0 ip=2606:4700:a8::10
+14:25:59 [info] tunnel: 2026-12-04T08:55:59Z INF Registered tunnel connection connIndex=2 connection=ec7d4206-48a8-457d-bde2-c4cff5f80570 event=0 ip=2606:4700:a8::10 location=del06 protocol=quic
+14:26:00 [info] tunnel: 2026-12-04T08:56:00Z INF Tunnel connection curve preferences: [X25519MLKEM768 CurveID(65074) CurveP256] connIndex=3 event=0 ip=2606:4700:a0::8
+14:26:01 [info] tunnel: 2026-12-04T08:56:01Z INF Registered tunnel connection connIndex=3 connection=1a933ec7-d97b-4a2f-9a3f-17ce68960d16 event=0 ip=2606:4700:a0::8 location=del01 protocol=quic
+14:26:09 [err] tunnel: 2026-12-04T08:56:09Z ERR  error="Unable to reach the origin service. The service may be down or it may not be responding to traffic from cloudflared: dial tcp [::1]:8000: connect: connection refused" connIndex=3 event=1 ingressRule=1 originService=http://localhost:8000
+14:26:19 [err] tunnel: 2026-12-04T08:56:19Z ERR  error="Unable to reach the origin service. The service may be down or it may not be responding to traffic from cloudflared: dial tcp [::1]:8000: connect: connection refused" connIndex=3 event=1 ingressRule=1 originService=http://localhost:8000
+14:26:21 [err] tunnel: 2026-12-04T08:56:21Z ERR  error="Unable to reach the origin service. The service may be down or it may not be responding to traffic from cloudflared: dial tcp [::1]:8000: connect: connection refused" connIndex=3 event=1 ingressRule=1 originService=http://localhost:8000
+14:26:21 [err] tunnel: 2026-12-04T08:56:21Z ERR Request failed error="Unable to reach the origin service. The service may be down or it may not be responding to traffic from cloudflared: dial tcp [::1]:8000: connect: connection refused" connIndex=3 dest=https://api.alaktracare.in/notifications/stream?since_id=13 event=0 ip=2606:4700:a0::8 type=http
+14:26:21 [info] admin: Admin signed in from 127.0.0.1
+14:26:25 [info] admin: Starting API: /home/kali/server/venv/bin/python -m uvicorn main:app --host 0.0.0.0 --port 8000
+14:26:29 [err] tunnel: 2026-12-04T08:56:29Z ERR  error="Unable to reach the origin service. The service may be down or it may not be responding to traffic from cloudflared: dial tcp [::1]:8000: connect: connection refused" connIndex=3 event=1 ingressRule=1 originService=http://localhost:8000
+14:26:33 [info] api: INFO:     Started server process [15435]
+14:26:33 [info] api: INFO:     Waiting for application startup.
+14:26:33 [info] api: INFO:     Application startup complete.
+14:26:33 [info] api: INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+14:26:33 [info] admin: Start requested -> {'api': 'started', 'tunnel': 'already running'}
+14:26:46 [info] api: INFO:     108.177.6.17:0 - "GET /notifications/stream?since_id=13 HTTP/1.1" 200 OK
+14:28:25 [err] tunnel: 2026-12-04T08:58:25Z ERR  error="stream 21 canceled by remote with error code 0" connIndex=3 event=1 ingressRule=1 originService=http://localhost:8000
+14:28:25 [err] tunnel: 2026-12-04T08:58:25Z ERR Request failed error="stream 21 canceled by remote with error code 0" connIndex=3 dest=https://api.alaktracare.in/notifications/stream?since_id=13 event=0 ip=2606:4700:a0::8 type=http
+14:28:42 [info] api: INFO:     2401:4900:810a:8b94:3f6c:750b:d214:ed43:0 - "GET /notifications/stream HTTP/1.1" 200 OK
+14:28:42 [info] api: INFO:     2401:4900:810a:8b94:3f6c:750b:d214:ed43:0 - "GET /history/sound-capsule/1 HTTP/1.1" 200 OK
+14:28:51 [info] api: INFO:     2401:4900:810a:8b94:3f6c:750b:d214:ed43:0 - "POST /notifications/register-token HTTP/1.1" 200 OK
+14:29:07 [info] api: INFO:     2401:4900:810a:8b94:3f6c:750b:d214:ed43:0 - "POST /auth/login HTTP/1.1" 200 OK
+14:29:08 [info] api: INFO:     2401:4900:810a:8b94:3f6c:750b:d214:ed43:0 - "GET /playlists/liked/1000 HTTP/1.1" 200 OK
+14:29:09 [info] api: INFO:     2401:4900:810a:8b94:3f6c:750b:d214:ed43:0 - "GET /playlists/1/songs HTTP/1.1" 200 OK
+14:29:30 [info] api: INFO:     2401:4900:810a:8b94:3f6c:750b:d214:ed43:0 - "GET /notifications/stream?user_id=1000&since_id=13 HTTP/1.1" 200 OK
+14:29:31 [info] api: INFO:     2401:4900:810a:8b94:3f6c:750b:d214:ed43:0 - "POST /notifications/register-token HTTP/1.1" 200 OK
+14:29:40 [info] api: INFO:     2401:4900:810a:8b94:3f6c:750b:d214:ed43:0 - "GET /history/sound-capsule/1000 HTTP/1.1" 200 OK
+14:29:52 [err] tunnel: 2026-12-04T08:59:52Z ERR  error="stream 397 canceled by remote with error code 0" connIndex=1 event=1 ingressRule=1 originService=http://localhost:8000
+14:29:52 [err] tunnel: 2026-12-04T08:59:52Z ERR Request failed error="stream 397 canceled by remote with error code 0" connIndex=1 dest=https://api.alaktracare.in/notifications/stream event=0 ip=2606:4700:a0::2 type=http
+14:30:16 [err] tunnel: 2026-12-04T09:00:16Z ERR  error="stream 553 canceled by remote with error code 0" connIndex=1 event=1 ingressRule=1 originService=http://localhost:8000
+14:30:16 [err] tunnel: 2026-12-04T09:00:16Z ERR Request failed error="stream 553 canceled by remote with error code 0" connIndex=1 dest=https://api.alaktracare.in/notifications/stream?user_id=1000&since_id=13 event=0 ip=2606:4700:a0::2 type=http
+14:30:17 [info] api: INFO:     2401:4900:810a:8b94:3f6c:750b:d214:ed43:0 - "GET /notifications/stream?user_id=1000&since_id=13 HTTP/1.1" 200 OK
+14:30:51 [info] api: INFO:     2401:4900:810a:8b94:3f6c:750b:d214:ed43:0 - "GET /notifications/history?user_id=1000 HTTP/1.1" 200 OK
+14:30:52 [info] api: INFO:     2401:4900:810a:8b94:3f6c:750b:d214:ed43:0 - "GET /notifications/history?user_id=1000 HTTP/1.1" 200 OK
+14:30:52 [info] api: INFO:     2401:4900:810a:8b94:3f6c:750b:d214:ed43:0 - "GET /notifications/stream?user_id=1000&since_id=13 HTTP/1.1" 200 OK
+14:30:53 [info] api: INFO:     2401:4900:810a:8b94:3f6c:750b:d214:ed43:0 - "GET /playlists/daily/1000?date=2026-12-04 HTTP/1.1" 200 OK
+14:30:53 [info] api: INFO:     2401:4900:810a:8b94:3f6c:750b:d214:ed43:0 - "GET /playlists/daily/1000?date=2026-12-04 HTTP/1.1" 200 OK
+14:30:53 [info] api: INFO:     2401:4900:810a:8b94:3f6c:750b:d214:ed43:0 - "GET /artists?q=&unclaimed_only=false&limit=200 HTTP/1.1" 200 OK
+14:30:53 [info] api: INFO:     2401:4900:810a:8b94:3f6c:750b:d214:ed43:0 - "POST /notifications/register-token HTTP/1.1" 200 OK
+14:30:53 [info] api: INFO:     2401:4900:810a:8b94:3f6c:750b:d214:ed43:0 - "GET /playlists/1000 HTTP/1.1" 200 OK
+14:30:53 [info] api: INFO:     2401:4900:810a:8b94:3f6c:750b:d214:ed43:0 - "GET /playlists/1000 HTTP/1.1" 200 OK
+14:30:53 [info] api: INFO:     2401:4900:810a:8b94:3f6c:750b:d214:ed43:0 - "GET /songs HTTP/1.1" 200 OK
+14:30:54 [info] api: INFO:     2401:4900:810a:8b94:3f6c:750b:d214:ed43:0 - "GET /songs HTTP/1.1" 200 OK
+14:31:03 [err] tunnel: 2026-12-04T09:01:03Z ERR  error="stream 705 canceled by remote with error code 0" connIndex=1 event=1 ingressRule=1 originService=http://localhost:8000
+14:31:03 [err] tunnel: 2026-12-04T09:01:03Z ERR Request failed error="stream 705 canceled by remote with error code 0" connIndex=1 dest=https://api.alaktracare.in/notifications/stream?user_id=1000&since_id=13 event=0 ip=2606:4700:a0::2 type=http
+14:31:06 [info] api: INFO:     2401:4900:810a:8b94:3f6c:750b:d214:ed43:0 - "GET /playlists/14/songs HTTP/1.1" 200 OK
+14:31:06 [info] api: INFO:     2401:4900:810a:8b94:3f6c:750b:d214:ed43:0 - "GET /auth/profile HTTP/1.1" 200 OK
+14:31:18 [err] tunnel: 2026-12-04T09:01:18Z ERR  error="stream 821 canceled by remote with error code 0" connIndex=1 event=1 ingressRule=1 originService=http://localhost:8000
+14:31:18 [err] tunnel: 2026-12-04T09:01:18Z ERR Request failed error="stream 821 canceled by remote with error code 0" connIndex=1 dest=https://api.alaktracare.in/notifications/stream?user_id=1000&since_id=13 event=0 ip=2606:4700:a0::2 type=http
+14:31:36 [warn] admin: Push notification sent (Targeted: 'letss goooo!!!!' to user(s): admin) -> targets: 2, FCM delivered: 1, failed: 1 | err=UnregisteredError: NotRegistered
+14:31:59 [info] api: INFO:     2401:4900:810a:8b94:3f6c:750b:d214:ed43:0 - "GET /notifications/stream?user_id=1000&since_id=13 HTTP/1.1" 200 OK
+14:31:59 [info] api: INFO:     2401:4900:810a:8b94:3f6c:750b:d214:ed43:0 - "GET /notifications/history?user_id=1000 HTTP/1.1" 200 OK
+14:31:59 [info] api: INFO:     2401:4900:810a:8b94:3f6c:750b:d214:ed43:0 - "GET /notifications/stream?user_id=1000&since_id=13 HTTP/1.1" 200 OK
+14:31:59 [info] api: INFO:     2401:4900:810a:8b94:3f6c:750b:d214:ed43:0 - "GET /notifications/history?user_id=1000 HTTP/1.1" 200 OK
+14:31:59 [err] tunnel: 2026-12-04T09:01:59Z ERR  error="Incoming request ended abruptly: context canceled" connIndex=1 event=1 ingressRule=1 originService=http://localhost:8000
+14:31:59 [err] tunnel: 2026-12-04T09:01:59Z ERR Request failed error="Incoming request ended abruptly: context canceled" connIndex=1 dest=https://api.alaktracare.in/notifications/register-token event=0 ip=2606:4700:a0::2 type=http
+14:31:59 [info] api: INFO:     2401:4900:810a:8b94:3f6c:750b:d214:ed43:0 - "GET /artists?q=&unclaimed_only=false&limit=200 HTTP/1.1" 200 OK
+14:31:59 [info] api: INFO:     2401:4900:810a:8b94:3f6c:750b:d214:ed43:0 - "POST /notifications/register-token HTTP/1.1" 200 OK
+14:32:00 [info] api: INFO:     2401:4900:810a:8b94:3f6c:750b:d214:ed43:0 - "GET /playlists/1000 HTTP/1.1" 304 Not Modified
+14:32:00 [err] tunnel: 2026-12-04T09:02:00Z ERR  error="stream 1033 canceled by remote with error code 0" connIndex=1 event=1 ingressRule=1 originService=http://localhost:8000
+14:32:00 [err] tunnel: 2026-12-04T09:02:00Z ERR Request failed error="stream 1033 canceled by remote with error code 0" connIndex=1 dest=https://api.alaktracare.in/notifications/stream?user_id=1000&since_id=13 event=0 ip=2606:4700:a0::2 type=http
+14:32:03 [info] api: INFO:     2401:4900:810a:8b94:3f6c:750b:d214:ed43:0 - "GET /songs HTTP/1.1" 304 Not Modified
+14:32:08 [info] api: INFO:     2401:4900:810a:8b94:3f6c:750b:d214:ed43:0 - "GET /auth/profile HTTP/1.1" 200 OK
+14:32:10 [info] api: INFO:     2401:4900:810a:8b94:3f6c:750b:d214:ed43:0 - "GET /playlists/daily/1000?date=2026-12-04 HTTP/1.1" 304 Not Modified
+14:32:16 [err] tunnel: 2026-12-04T09:02:16Z ERR  error="stream 1037 canceled by remote with error code 0" connIndex=1 event=1 ingressRule=1 originService=http://localhost:8000
+14:32:16 [err] tunnel: 2026-12-04T09:02:16Z ERR Request failed error="stream 1037 canceled by remote with error code 0" connIndex=1 dest=https://api.alaktracare.in/notifications/stream?user_id=1000&since_id=13 event=0 ip=2606:4700:a0::2 type=http
+14:32:26 [info] admin: Push notification sent (Targeted: 'letss goooo!!!!' to user(s): admin) -> targets: 1, FCM delivered: 1, failed: 0

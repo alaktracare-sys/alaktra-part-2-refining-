@@ -1,5 +1,7 @@
 package com.example.ui.screens.library
 
+import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,6 +13,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -22,17 +25,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.fuse.FuseCodeCodec
 import com.example.data.repository.MusicRepository
+import com.example.model.ClubPlaylistSummary
 import com.example.model.Playlist
 import com.example.model.Song
+import com.example.ui.components.ConfirmPlaylistActionDialog
 import com.example.ui.components.FuseDualAvatarCover
+import com.example.ui.components.PlaylistDropdownOptionRow
 import com.example.ui.theme.*
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -67,6 +75,10 @@ fun LibraryScreen(
 
     var playlistToEdit by remember { mutableStateOf<Playlist?>(null) }
     var playlistToDelete by remember { mutableStateOf<Playlist?>(null) }
+    var fuseToLeave by remember { mutableStateOf<Playlist?>(null) }
+    var clubToLeaveOrDelete by remember { mutableStateOf<ClubPlaylistSummary?>(null) }
+    var isActionBusy by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     suspend fun syncLibraryFromServer(force: Boolean) {
@@ -409,12 +421,13 @@ fun LibraryScreen(
                         key = { "club_${it.clubId}" },
                         contentType = { "library_club_row" }
                     ) { club ->
+                        var clubMenuExpanded by remember { mutableStateOf(false) }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { onNavigateToClub(club.clubId) }
-                                .padding(horizontal = 20.dp, vertical = 8.dp)
+                                .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
                                 .testTag("library_club_item_${club.clubId}")
                         ) {
                             Box(
@@ -473,6 +486,80 @@ fun LibraryScreen(
                                     color = AlaktraTextSecondary
                                 )
                             }
+
+                            Box {
+                                IconButton(
+                                    onClick = { clubMenuExpanded = true },
+                                    modifier = Modifier.testTag("library_club_more_${club.clubId}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.MoreVert,
+                                        contentDescription = "Collaborative playlist options",
+                                        tint = AlaktraTextSecondary
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = clubMenuExpanded,
+                                    onDismissRequest = { clubMenuExpanded = false },
+                                    offset = DpOffset(0.dp, 4.dp),
+                                    shape = RoundedCornerShape(16.dp),
+                                    containerColor = AlaktraCard,
+                                    border = BorderStroke(1.dp, AlaktraBorder),
+                                    shadowElevation = 10.dp
+                                ) {
+                                    PlaylistDropdownOptionRow(
+                                        icon = Icons.Default.LibraryAdd,
+                                        label = "Add to library",
+                                        iconTint = AlaktraMint,
+                                        testTag = "library_club_add_to_library_${club.clubId}",
+                                        onClick = {
+                                            clubMenuExpanded = false
+                                            if (isActionBusy) return@PlaylistDropdownOptionRow
+                                            isActionBusy = true
+                                            scope.launch {
+                                                val detailsRes = repository.getClubDetails(club.clubId)
+                                                if (detailsRes.isFailure) {
+                                                    isActionBusy = false
+                                                    Toast.makeText(
+                                                        context,
+                                                        detailsRes.exceptionOrNull()?.message ?: "Could not load playlist tracks",
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                } else {
+                                                    val songs = detailsRes.getOrNull()?.songs?.map { it.song }.orEmpty()
+                                                    val copyRes = repository.savePlaylistCopyToLibrary(club.name, songs)
+                                                    isActionBusy = false
+                                                    copyRes.onSuccess { saved ->
+                                                        playlists = (playlists + saved).distinctBy { it.id }
+                                                        Toast.makeText(
+                                                            context,
+                                                            "Added \"${saved.name}\" to library",
+                                                            Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    }.onFailure {
+                                                        Toast.makeText(
+                                                            context,
+                                                            "Could not save playlist copy",
+                                                            Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    )
+                                    PlaylistDropdownOptionRow(
+                                        icon = if (club.isOwner) Icons.Default.Delete else Icons.AutoMirrored.Filled.ExitToApp,
+                                        label = if (club.isOwner) "Delete collab" else "Leave collab",
+                                        iconTint = Color(0xFFEF4444),
+                                        textColor = Color(0xFFEF4444),
+                                        testTag = "library_club_leave_or_delete_${club.clubId}",
+                                        onClick = {
+                                            clubMenuExpanded = false
+                                            clubToLeaveOrDelete = club
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -522,7 +609,7 @@ fun LibraryScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { onNavigateToPlaylist(playlist.id, playlist.name) }
-                                    .padding(horizontal = 20.dp, vertical = 8.dp)
+                                    .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
                             ) {
                                 if (isFusePlaylist) {
                                     FuseDualAvatarCover(
@@ -573,33 +660,89 @@ fun LibraryScreen(
                                     )
                                 }
 
-                                if (!isFusePlaylist) {
-                                    Box {
-                                        IconButton(onClick = { menuExpanded = true }) {
-                                            Icon(
-                                                imageVector = Icons.Default.MoreVert,
-                                                contentDescription = "Options",
-                                                tint = AlaktraTextSecondary
+                                Box {
+                                    IconButton(
+                                        onClick = { menuExpanded = true },
+                                        modifier = Modifier.testTag(
+                                            if (isFusePlaylist) "library_fuse_more_${playlist.id}" else "library_playlist_more_${playlist.id}"
+                                        )
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.MoreVert,
+                                            contentDescription = "Options",
+                                            tint = AlaktraTextSecondary
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = menuExpanded,
+                                        onDismissRequest = { menuExpanded = false },
+                                        offset = DpOffset(0.dp, 4.dp),
+                                        shape = RoundedCornerShape(16.dp),
+                                        containerColor = AlaktraCard,
+                                        border = BorderStroke(1.dp, AlaktraBorder),
+                                        shadowElevation = 10.dp
+                                    ) {
+                                        if (isFusePlaylist) {
+                                            PlaylistDropdownOptionRow(
+                                                icon = Icons.Default.LibraryAdd,
+                                                label = "Add to library",
+                                                iconTint = AlaktraMint,
+                                                testTag = "library_fuse_add_to_library_${playlist.id}",
+                                                onClick = {
+                                                    menuExpanded = false
+                                                    if (isActionBusy) return@PlaylistDropdownOptionRow
+                                                    isActionBusy = true
+                                                    scope.launch {
+                                                        val bundle = repository.getFusePlaylistBundle(playlist.id, forceRefresh = false)
+                                                        val songs = bundle?.songs?.takeIf { it.isNotEmpty() }
+                                                            ?: repository.getPlaylistSongs(playlist.id)
+                                                        val copyRes = repository.savePlaylistCopyToLibrary(playlist.name, songs)
+                                                        isActionBusy = false
+                                                        copyRes.onSuccess { saved ->
+                                                            playlists = (playlists + saved).distinctBy { it.id }
+                                                            Toast.makeText(
+                                                                context,
+                                                                "Added \"${saved.name}\" to library",
+                                                                Toast.LENGTH_SHORT
+                                                            ).show()
+                                                        }.onFailure {
+                                                            Toast.makeText(
+                                                                context,
+                                                                "Could not save playlist copy",
+                                                                Toast.LENGTH_SHORT
+                                                            ).show()
+                                                        }
+                                                    }
+                                                }
                                             )
-                                        }
-                                        DropdownMenu(
-                                            expanded = menuExpanded,
-                                            onDismissRequest = { menuExpanded = false },
-                                            modifier = Modifier
-                                                .background(AlaktraCard)
-                                                .border(1.dp, AlaktraBorder, RoundedCornerShape(12.dp))
-                                        ) {
-                                            DropdownMenuItem(
-                                                text = { Text("Rename", color = AlaktraTextPrimary) },
-                                                leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null, tint = AlaktraMint) },
+                                            PlaylistDropdownOptionRow(
+                                                icon = Icons.AutoMirrored.Filled.ExitToApp,
+                                                label = "Leave fuse",
+                                                iconTint = Color(0xFFEF4444),
+                                                textColor = Color(0xFFEF4444),
+                                                testTag = "library_fuse_leave_${playlist.id}",
+                                                onClick = {
+                                                    menuExpanded = false
+                                                    fuseToLeave = playlist
+                                                }
+                                            )
+                                        } else {
+                                            PlaylistDropdownOptionRow(
+                                                icon = Icons.Default.Edit,
+                                                label = "Rename",
+                                                iconTint = AlaktraMint,
+                                                testTag = "library_playlist_rename_${playlist.id}",
                                                 onClick = {
                                                     menuExpanded = false
                                                     playlistToEdit = playlist
                                                 }
                                             )
-                                            DropdownMenuItem(
-                                                text = { Text("Delete", color = Color(0xFFEF4444)) },
-                                                leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = Color(0xFFEF4444)) },
+                                            PlaylistDropdownOptionRow(
+                                                icon = Icons.Default.Delete,
+                                                label = "Delete",
+                                                iconTint = Color(0xFFEF4444),
+                                                textColor = Color(0xFFEF4444),
+                                                testTag = "library_playlist_delete_${playlist.id}",
                                                 onClick = {
                                                     menuExpanded = false
                                                     playlistToDelete = playlist
@@ -869,6 +1012,69 @@ fun LibraryScreen(
             dismissButton = {
                 TextButton(onClick = { playlistToDelete = null }) {
                     Text("Cancel", color = AlaktraTextSecondary)
+                }
+            }
+        )
+    }
+
+    // Leave Fuse Confirmation Dialog
+    fuseToLeave?.let { fusePlaylist ->
+        ConfirmPlaylistActionDialog(
+            title = "Leave Fuse?",
+            message = "Remove \"${fusePlaylist.name}\" from your library? You can create a new Fuse blend anytime.",
+            confirmLabel = "Leave fuse",
+            onDismiss = { fuseToLeave = null },
+            onConfirm = {
+                val target = fusePlaylist
+                fuseToLeave = null
+                scope.launch {
+                    val res = repository.leaveFusePlaylist(target.id)
+                    res.onSuccess {
+                        playlists = playlists.filterNot { it.id == target.id }
+                        Toast.makeText(context, "Left Fuse playlist", Toast.LENGTH_SHORT).show()
+                    }.onFailure { err ->
+                        Toast.makeText(context, err.message ?: "Could not leave Fuse", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        )
+    }
+
+    // Leave or Delete Collaborative Playlist Dialog
+    clubToLeaveOrDelete?.let { club ->
+        val isOwner = club.isOwner
+        ConfirmPlaylistActionDialog(
+            title = if (isOwner) "Delete Collaborative Playlist?" else "Leave Collaborative Playlist?",
+            message = if (isOwner) {
+                "Deleting \"${club.name}\" will permanently remove it for all collaborators."
+            } else {
+                "You will leave \"${club.name}\" and can rejoin later using invite code ${club.code}."
+            },
+            confirmLabel = if (isOwner) "Delete collab" else "Leave collab",
+            onDismiss = { clubToLeaveOrDelete = null },
+            onConfirm = {
+                val target = club
+                clubToLeaveOrDelete = null
+                scope.launch {
+                    val res = if (target.isOwner) {
+                        repository.deleteClub(target.clubId)
+                    } else {
+                        repository.leaveClub(target.clubId)
+                    }
+                    res.onSuccess {
+                        myClubs = myClubs.filterNot { it.clubId == target.clubId }
+                        Toast.makeText(
+                            context,
+                            if (target.isOwner) "Deleted collaborative playlist" else "Left collaborative playlist",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }.onFailure { err ->
+                        Toast.makeText(
+                            context,
+                            err.message ?: "Action failed",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
                 }
             }
         )

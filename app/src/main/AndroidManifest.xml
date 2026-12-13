@@ -73,7 +73,7 @@
             android:value="alaktra_admin_notifications" />
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_icon"
-            android:resource="@mipmap/ic_launcher" />
+            android:resource="@drawable/ic_notification_playback" />
 
         <receiver
             android:name="androidx.media3.session.MediaButtonReceiver"

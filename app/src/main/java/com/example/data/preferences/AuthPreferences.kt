@@ -706,6 +706,30 @@ class AuthPreferences(context: Context) {
         prefs.edit().remove("$KEY_DAILY_PLAYLISTS_PREFIX$userId").apply()
     }
 
+    fun getLeftFusePlaylistIds(userId: Int): Set<Int> {
+        val raw = prefs.getStringSet("$KEY_LEFT_FUSE_IDS_PREFIX$userId", emptySet()) ?: emptySet()
+        return raw.mapNotNull { it.toIntOrNull() }.toSet()
+    }
+
+    fun markFusePlaylistLeft(userId: Int, playlistId: Int) {
+        val key = "$KEY_LEFT_FUSE_IDS_PREFIX$userId"
+        val current = prefs.getStringSet(key, emptySet())?.toMutableSet() ?: mutableSetOf()
+        current.add(playlistId.toString())
+        prefs.edit().putStringSet(key, current).apply()
+    }
+
+    fun getClubNameOverride(clubId: Int): String? {
+        return prefs.getString("$KEY_CLUB_NAME_OVERRIDE_PREFIX$clubId", null)?.takeIf { it.isNotBlank() }
+    }
+
+    fun setClubNameOverride(clubId: Int, name: String) {
+        prefs.edit().putString("$KEY_CLUB_NAME_OVERRIDE_PREFIX$clubId", name.trim()).apply()
+    }
+
+    fun clearClubNameOverride(clubId: Int) {
+        prefs.edit().remove("$KEY_CLUB_NAME_OVERRIDE_PREFIX$clubId").apply()
+    }
+
     companion object {
         const val DEFAULT_SERVER_URL = "https://api.alaktracare.in/"
         private const val KEY_SERVER_URL = "server_base_url"
@@ -733,6 +757,8 @@ class AuthPreferences(context: Context) {
         private const val KEY_RECENT_SEARCHES = "recent_searches_list"
         private const val KEY_CACHED_PINS = "cached_location_pins"
         private const val KEY_DAILY_PLAYLISTS_PREFIX = "daily_playlists_v1_"
+        private const val KEY_LEFT_FUSE_IDS_PREFIX = "left_fuse_ids_v1_"
+        private const val KEY_CLUB_NAME_OVERRIDE_PREFIX = "club_name_override_v1_"
         private const val LEGACY_GUEST_EMAIL = "guest@alaktra.local"
         private const val LEGACY_GUEST_USERNAME = "Guest User"
     }

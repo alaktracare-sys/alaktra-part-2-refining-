@@ -406,3 +406,37 @@ def delete_club(
             raise HTTPException(status_code=403, detail="Only the creator can delete this collaborative playlist")
     finally:
         db.close()
+
+
+@router.post("/rename")
+def rename_club(
+    request: Request,
+    club_id: int = Form(...),
+    user_id: int = Form(...),
+    name: str = Form(...)
+):
+    """Renames a collaborative club playlist for members/owner."""
+    db = get_db()
+    try:
+        club = db.execute("SELECT * FROM clubs WHERE id = ?", (club_id,)).fetchone()
+        if not club:
+            raise HTTPException(status_code=404, detail="Club playlist not found")
+
+        is_member = db.execute(
+            "SELECT 1 FROM club_members WHERE club_id = ? AND user_id = ?",
+            (club_id, user_id)
+        ).fetchone()
+        if not is_member and club["owner_user_id"] != user_id:
+            raise HTTPException(status_code=403, detail="Only collaborators can rename this playlist")
+
+        trimmed = name.strip() or club["name"]
+        now_ms = int(time.time() * 1000)
+        db.execute(
+            "UPDATE clubs SET name = ?, updated_at_ms = ? WHERE id = ?",
+            (trimmed, now_ms, club_id)
+        )
+        db.commit()
+        return {"success": True, "club_id": club_id, "name": trimmed}
+    finally:
+        db.close()
+
